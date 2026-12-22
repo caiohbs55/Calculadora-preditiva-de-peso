@@ -31,9 +31,16 @@ O sistema verifica se o usuário inseriu dados de composição corporal:
 
 1. **Se houver $\%\text{GC}$ ou $\text{MLG}$ (Prioritário — Fórmula de Katch-McArdle):**
    * Caso informe apenas $\%\text{GC}$:
-     $$\text{MLG} = \text{Peso} \times \left(1 - \frac{\%\text{GC}}{100}\right)$$
+
+$$
+\text{MLG} = \text{Peso} \times \left(1 - \frac{\%\text{GC}}{100}\right)
+$$
+
    * Calcular TMB:
-     $$\text{TMB} = 370 + (21,6 \times \text{MLG})$$
+
+$$
+\text{TMB} = 370 + (21,6 \times \text{MLG})
+$$
 
 2. **Se NÃO houver composição corporal (Fallback — Fórmula de Mifflin-St Jeor):**
    * **Masculino:** $\text{TMB} = (10 \times \text{Peso}) + (6,25 \times \text{Altura}) - (5 \times \text{Idade}) + 5$
@@ -43,19 +50,34 @@ O sistema verifica se o usuário inseriu dados de composição corporal:
 A intensidade numérica $I \in [1, 10]$ converte-se linearmente em $\text{MET}$ (variando de $3,0\text{ METs}$ no nível $1$ até $6,6\text{ METs}$ no nível $10$):
 
 * **Conversão de Intensidade para MET:**
-  $$\text{MET}_{\text{musc}} = 3,0 + (I - 1) \times 0,4$$
+
+$$
+\text{MET}_{\text{musc}} = 3,0 + (I - 1) \times 0,4
+$$
+
 * **Fórmula Base:**
-  $$G_{\text{musc\_base}} = \text{MET}_{\text{musc}} \times \text{Peso} \times \left(\frac{\text{Tempo em minutos}}{60}\right)$$
+
+$$
+G_{\text{musc\_base}} = \text{MET}_{\text{musc}} \times \text{Peso} \times \left(\frac{\text{Tempo em minutos}}{60}\right)
+$$
+
 * **Registro de Volume (Tonelagem):**
-  $$\text{Volume} = \sum (\text{Séries} \times \text{Repetições} \times \text{Carga})$$
+
+$$
+\text{Volume} = \sum (\text{Séries} \times \text{Repetições} \times \text{Carga})
+$$
   * O volume de carga é salvo para acompanhar progressão e refinar a estimativa de séries compostas ($10\text{ a }20\text{ kcal/série}$) versus isoladoras ($4\text{ a }8\text{ kcal/série}$).
 
 ### RN03 — Cálculo do Gasto no Cardio ($G_{\text{cardio}}$) com Intensidade $1$ a $10$
 Cada modalidade possui um $\text{MET}_{\text{min}}$ (intensidade $1$) e um $\text{MET}_{\text{max}}$ (intensidade $10$). O valor exato é obtido por interpolação linear:
 
-$$\text{MET}_{\text{cardio}} = \text{MET}_{\text{min}} + \left(\frac{I - 1}{9}\right) \times (\text{MET}_{\text{max}} - \text{MET}_{\text{min}})$$
+$$
+\text{MET}_{\text{cardio}} = \text{MET}_{\text{min}} + \left(\frac{I - 1}{9}\right) \times (\text{MET}_{\text{max}} - \text{MET}_{\text{min}})
+$$
 
-$$G_{\text{cardio}} = \frac{\text{MET}_{\text{cardio}} \times 3,5 \times \text{Peso}}{200} \times \text{Tempo em minutos}$$
+$$
+G_{\text{cardio}} = \frac{\text{MET}_{\text{cardio}} \times 3,5 \times \text{Peso}}{200} \times \text{Tempo em minutos}
+$$
 
 | Modalidade | $\text{MET}_{\text{min}}$ ($I = 1$) | $\text{MET}_{\text{max}}$ ($I = 10$) |
 | :--- | :---: | :---: |
@@ -76,10 +98,17 @@ O sistema utiliza o **Método Somatório**:
    * Moderadamente ativo: $0,40 \times \text{TMB}$
    * Muito ativo: $0,50 \times \text{TMB}$
 2. **Média Diária de Treinos:**
-   $$G_{\text{treino\_dia}} = \frac{\sum (G_{\text{musc}} + G_{\text{cardio}})\text{ na semana}}{7}$$
+
+$$
+G_{\text{treino\_dia}} = \frac{\sum (G_{\text{musc}} + G_{\text{cardio}})\text{ na semana}}{7}
+$$
+
 3. **ETA (Efeito Térmico dos Alimentos):** $10\%$ sobre a soma anterior.
 4. **Fórmula Final do GET:**
-   $$\text{GET} = (\text{TMB} + \text{NEAT} + G_{\text{treino\_dia}}) \times 1,10$$
+
+$$
+\text{GET} = (\text{TMB} + \text{NEAT} + G_{\text{treino\_dia}}) \times 1,10
+$$
 
 ### RN05 — Estimativa de Idade Metabólica
 * Comparar a $\text{TMB}$ calculada do usuário com uma tabela interna de TMB média populacional por sexo e idade ($18$ a $80$ anos).
@@ -89,13 +118,24 @@ O sistema utiliza o **Método Somatório**:
 
 ### RN06 — Cálculo de Consumo Diário ($C_{\text{dieta}}$)
 * **Soma das Refeições:**
-  $$C_{\text{dieta}} = \sum \text{Calorias das Refeições do Dia}$$
+
+$$
+C_{\text{dieta}} = \sum \text{Calorias das Refeições do Dia}
+$$
+
 * **Cálculo via Macronutrientes (quando calorias diretas não forem informadas):**
-  $$\text{Kcal}_{\text{alimento}} = (\text{Proteínas} \times 4) + (\text{Carboidratos} \times 4) + (\text{Gorduras} \times 9)$$
+
+$$
+\text{Kcal}_{\text{alimento}} = (\text{Proteínas} \times 4) + (\text{Carboidratos} \times 4) + (\text{Gorduras} \times 9)
+$$
 
 ### RN07 — Balanço Energético Real e Aderência à Meta
 * **Saldo Calórico Real:**
-  $$\text{Saldo}_{\text{real}} = C_{\text{dieta}} - \text{GET}$$
+
+$$
+\text{Saldo}_{\text{real}} = C_{\text{dieta}} - \text{GET}
+$$
+
   * $\text{Saldo}_{\text{real}} < 0$: **Déficit Calórico**.
   * $\text{Saldo}_{\text{real}} > 0$: **Superávit Calórico**.
 * **Aderência à Dieta:** Compara $C_{\text{dieta}}$ com o $\text{Consumo Alvo}$ (RN08), exibindo o percentual atingido e quantas calorias restam ou excederam no dia.
@@ -108,9 +148,16 @@ Usando a constante de $7.700\text{ kcal/kg}$:
 1. **Diferença de Peso ($\Delta P$):** $\Delta P = \text{Peso Alvo} - \text{Peso Atual}$
 2. **Dias Restantes ($D$):** $D = \text{Data Alvo} - \text{Data Atual}$
 3. **Balanço Calórico Diário Necessário ($\Delta C_{\text{dia}}$):**
-   $$\Delta C_{\text{dia}} = \frac{\Delta P \times 7.700}{D}$$
+
+$$
+\Delta C_{\text{dia}} = \frac{\Delta P \times 7.700}{D}
+$$
+
 4. **Meta de Consumo Diário (Dieta Alvo):**
-   $$\text{Consumo Alvo} = \text{GET} + \Delta C_{\text{dia}}$$
+
+$$
+\text{Consumo Alvo} = \text{GET} + \Delta C_{\text{dia}}
+$$
 5. **Previsão Realista:** Com $\ge 7$ dias de dieta registrados, projeta a data real de chegada ao peso alvo usando a média do $\text{Saldo}_{\text{real}}$.
 
 ### RN09 — Semáforo de Saúde (Validação de Segurança)

@@ -28,8 +28,8 @@ Aplicativo desktop para Windows desenvolvido em **Python** com **Flet** e **Post
 calculadora preditiva de calorias/
 ├── .env                                    # Credenciais do PostgreSQL (uso local)
 ├── README.md                               # Documentação geral e guia de instalação
-├── regras_de_negocio_sistema_calorias.md   # Fórmulas e regras do sistema
-├── testes_validacao.md                     # Casos de teste (QA)
+├── Regra de Negocio.md                     # Fórmulas e regras do sistema
+├── Roteiro de validação.md                 # Casos de teste (QA)
 ├── main.py                                 # Ponto de entrada do app Flet
 ├── database/
 │   ├── schema.sql                          # Script de criação das tabelas no PostgreSQL
@@ -56,10 +56,26 @@ calculadora preditiva de calorias/
 3. **VS Code:** Editor principal do projeto.
 
 ### 3.2. Extensões no VS Code (`Ctrl + Shift + X`)
-* **Python** *(Microsoft)*
-* **Database Client** *(Weijan Chen)* — para conectar no PostgreSQL, criar o banco e rodar o `schema.sql`.
+* **Python** *(Microsoft)* — execução e ambiente virtual do projeto.
+* **PostgreSQL** *(Microsoft)* — conexão com o servidor, criação do banco e execução dos scripts SQL.
 
-### 3.3. Configuração do Ambiente Virtual (PowerShell no VS Code)
+### 3.3. Configuração do Banco com a Extensão PostgreSQL
+
+1. No VS Code, pressione `Ctrl + Shift + P` e execute **`PostgreSQL: Add New Connection`**.
+2. Informe:
+   * **Host:** `localhost`
+   * **Port:** `5432`
+   * **Database:** `postgres`
+   * **User:** `postgres`
+   * **Password:** a senha definida na instalação do PostgreSQL
+3. Salve a conexão e confirme que o servidor aparece no painel da extensão PostgreSQL.
+4. Abra o arquivo `database/CREATE DATABASE calorias_db;.sql`, selecione a conexão `postgres` e execute o conteúdo. Esse comando cria o banco `calorias_db`.
+5. Crie uma nova conexão para o banco `calorias_db` (ou selecione-o no painel, caso já tenha aparecido).
+6. Abra `database/schema.sql`, selecione a conexão `calorias_db` e execute o arquivo completo para criar as tabelas e carregar os dados iniciais.
+
+> Se o banco `calorias_db` já existir, pule o passo 4 e execute somente o `schema.sql`.
+
+### 3.4. Configuração do Ambiente Virtual (PowerShell no VS Code)
 Abra a pasta do projeto no VS Code, abra o terminal (`Ctrl + '`) e execute:
 
 ```powershell
@@ -73,14 +89,14 @@ python -m venv venv
 .\venv\Scripts\activate
 ```
 
-### 3.4. Instalação das Bibliotecas Python
+### 3.5. Instalação das Bibliotecas Python
 Com o `(venv)` ativo, instale todas as dependências de uma vez:
 
 ```powershell
 pip install flet matplotlib pandas numpy psycopg2-binary python-dotenv pyinstaller
 ```
 
-### 3.5. Configuração do Arquivo `.env`
+### 3.6. Configuração do Arquivo `.env`
 Crie um arquivo chamado `.env` na raiz do projeto com os dados do seu PostgreSQL:
 
 ```env
@@ -91,7 +107,7 @@ DB_USER=postgres
 DB_PASSWORD=sua_senha_aqui
 ```
 
-### 3.6. Como Rodar o Aplicativo no Dia a Dia
+### 3.7. Como Rodar o Aplicativo no Dia a Dia
 Sempre que abrir o projeto para desenvolver:
 
 ```powershell
@@ -100,7 +116,7 @@ flet run -d main.py
 ```
 *(O parâmetro `-d` ativa o recarregamento automático: ao salvar qualquer arquivo, a janela do app atualiza sozinha).*
 
-### 3.7. Como Gerar o Executável `.exe` (Final do Projeto)
+### 3.8. Como Gerar o Executável `.exe` (Final do Projeto)
 Quando o aplicativo estiver pronto e validado:
 
 ```powershell
@@ -111,7 +127,7 @@ flet pack main.py --name "CalculadoraCalorias"
 
 ## 4. Fluxo de Trabalho (Ordem de Desenvolvimento)
 
-1. **Etapa 1 — Banco de Dados (`database/`):** Criar o banco `calorias_db` no Database Client, rodar `schema.sql` e testar a conexão em `connection.py`.
+1. **Etapa 1 — Banco de Dados (`database/`):** Criar o banco `calorias_db` com a extensão PostgreSQL do VS Code, executar `schema.sql` e testar a conexão em `connection.py`.
 2. **Etapa 2 — Regras de Negócio (`core/`):** Programar as funções de cálculo, previsão, dieta e diagnóstico, validando todas elas com os cenários do arquivo `testes_validacao.md`.
 3. **Etapa 3 — Navegação (`main.py`):** Montar a janela principal do Flet com menu lateral (`NavigationRail`) ligando as 5 abas: Dashboard, Avaliação Física, Treinos & Cardio, Dieta e Simulador.
 4. **Etapa 4 — Telas de Cadastro (`ui/avaliacao.py`, `ui/treinos.py`, `ui/dieta.py`):** Criar os formulários com sliders de intensidade ($1$ a $10$) salvando direto no PostgreSQL.
