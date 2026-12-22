@@ -58,7 +58,7 @@ $$
 * **Fórmula Base:**
 
 $$
-G_{\text{musc\_base}} = \text{MET}_{\text{musc}} \times \text{Peso} \times \left(\frac{\text{Tempo em minutos}}{60}\right)
+G_{\mathrm{musc-base}} = \text{MET}_{\text{musc}} \times \text{Peso} \times \left(\frac{\text{Tempo em minutos}}{60}\right)
 $$
 
 * **Registro de Volume (Tonelagem):**
@@ -100,14 +100,14 @@ O sistema utiliza o **Método Somatório**:
 2. **Média Diária de Treinos:**
 
 $$
-G_{\text{treino\_dia}} = \frac{\sum (G_{\text{musc}} + G_{\text{cardio}})\text{ na semana}}{7}
+G_{\mathrm{treino-dia}} = \frac{\sum (G_{\text{musc}} + G_{\text{cardio}})\text{ na semana}}{7}
 $$
 
 3. **ETA (Efeito Térmico dos Alimentos):** $10\%$ sobre a soma anterior.
 4. **Fórmula Final do GET:**
 
 $$
-\text{GET} = (\text{TMB} + \text{NEAT} + G_{\text{treino\_dia}}) \times 1,10
+\text{GET} = (\text{TMB} + \text{NEAT} + G_{\mathrm{treino-dia}}) \times 1,10
 $$
 
 ### RN05 — Estimativa de Idade Metabólica
