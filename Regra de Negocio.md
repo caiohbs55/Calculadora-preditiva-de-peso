@@ -47,13 +47,18 @@ $$
    * **Feminino:** $\text{TMB} = (10 \times \text{Peso}) + (6,25 \times \text{Altura}) - (5 \times \text{Idade}) - 161$
 
 ### RN02 — Cálculo do Gasto na Musculação ($G_{\text{musc}}$) com Intensidade $1$ a $10$
-A intensidade numérica $I \in [1, 10]$ converte-se linearmente em $\text{MET}$ (variando de $3,0\text{ METs}$ no nível $1$ até $6,6\text{ METs}$ no nível $10$):
+Cada categoria possui um $\text{MET}_{\text{min}}$ (intensidade $1$) e um $\text{MET}_{\text{max}}$ (intensidade $10$). A intensidade numérica $I \in [1, 10]$ é convertida por interpolação linear:
 
 * **Conversão de Intensidade para MET:**
 
 $$
-\text{MET}_{\text{musc}} = 3,0 + (I - 1) \times 0,4
+\text{MET}_{\text{musc}} = \text{MET}_{\text{min}} + \left(\frac{I - 1}{9}\right) \times (\text{MET}_{\text{max}} - \text{MET}_{\text{min}})
 $$
+
+| Categoria | $\text{MET}_{\text{min}}$ ($I = 1$) | $\text{MET}_{\text{max}}$ ($I = 10$) |
+| :--- | :---: | :---: |
+| **Multiarticular** | $3,5$ | $6,5$ |
+| **Isolador** | $2,8$ | $5,0$ |
 
 * **Fórmula Base:**
 
@@ -66,10 +71,10 @@ $$
 $$
 \text{Volume} = \sum (\text{Séries} \times \text{Repetições} \times \text{Carga})
 $$
-  * O volume de carga é salvo para acompanhar progressão e refinar a estimativa de séries compostas ($10\text{ a }20\text{ kcal/série}$) versus isoladoras ($4\text{ a }8\text{ kcal/série}$).
+  * O volume de carga é salvo para acompanhar progressão e refinar a estimativa de séries compostas ($8\text{ a }20\text{ kcal/série}$) versus isoladoras ($4\text{ a }10\text{ kcal/série}$).
 
 ### RN03 — Cálculo do Gasto no Cardio ($G_{\text{cardio}}$) com Intensidade $1$ a $10$
-Cada modalidade possui um $\text{MET}_{\text{min}}$ (intensidade $1$) e um $\text{MET}_{\text{max}}$ (intensidade $10$). O valor exato é obtido por interpolação linear:
+Cada modalidade possui um $\mathrm{MET}_{\mathrm{min}}$ (intensidade $1$) e um $\mathrm{MET}_{\mathrm{max}}$ (intensidade $10$). O valor exato é obtido por interpolação linear:
 
 $$
 \text{MET}_{\text{cardio}} = \text{MET}_{\text{min}} + \left(\frac{I - 1}{9}\right) \times (\text{MET}_{\text{max}} - \text{MET}_{\text{min}})
@@ -111,7 +116,7 @@ $$
 $$
 
 ### RN05 — Estimativa de Idade Metabólica
-* Comparar a $\text{TMB}$ calculada do usuário com uma tabela interna de TMB média populacional por sexo e idade ($18$ a $80$ anos).
+* Comparar a $\text{TMB}$ calculada do usuário com uma tabela interna de TMB média populacional por sexo e idade. O seed atual contém âncoras entre $20$ e $70$ anos, em intervalos de $10$ anos.
 * A idade cuja média populacional mais se aproxima da $\text{TMB}$ do usuário é exibida como **Idade Metabólica** (limitada entre $18$ anos e $\text{Idade Cronológica} + 20$ anos).
 
 ## 4. Regras de Negócio: Dieta e Balanço Energético Real
@@ -156,20 +161,23 @@ $$
 4. **Meta de Consumo Diário (Dieta Alvo):**
 
 $$
-\text{Consumo Alvo} = \text{GET} + \Delta C_{\text{dia}}
+\mathrm{Consumo\ Alvo} = \mathrm{GET} + \Delta C_{\mathrm{dia}}
 $$
-5. **Previsão Realista:** Com $\ge 7$ dias de dieta registrados, projeta a data real de chegada ao peso alvo usando a média do $\text{Saldo}_{\text{real}}$.
+
+5. **Previsão Realista:** Usa um consumo diário fixo durante a simulação e permite aplicar um ajuste diário configurável (`+` ou `−` kcal) ao saldo real.
 
 ### RN09 — Semáforo de Saúde (Validação de Segurança)
 Avalia a taxa semanal de alteração de peso ($\text{Taxa}_{\text{sem}} = \frac{|\Delta P|}{D / 7}$) e o piso calórico:
 
 * **Emagrecimento ($\Delta P < 0$):**
   * **Saudável (Verde):** Perda de $0,5\%$ a $1,0\%$ do peso/semana (ou déficit entre $300$ e $750\text{ kcal/dia}$) **E** $\text{Consumo Alvo} \ge \text{TMB}$.
+    * Perdas abaixo de $0,5\%$ por semana são mantidas como Saudável por baixo risco.
   * **Agressivo / Alerta (Amarelo):** Perda entre $1,0\%$ e $1,5\%$ do peso/semana **OU** Consumo Alvo abaixo da TMB (porém $\ge 1.200\text{ kcal}$ mulheres / $\ge 1.500\text{ kcal}$ homens).
   * **Não Saudável / Risco (Vermelho):** Perda $> 1,5\%$ do peso/semana **OU** déficit $> 1.000\text{ kcal/dia}$ **OU** Consumo Alvo $< 1.200\text{ kcal}$ (mulheres) / $< 1.500\text{ kcal}$ (homens). O sistema sugere automaticamente uma **Nova Data Alvo Saudável**.
 * **Ganho de Peso ($\Delta P > 0$):**
   * **Saudável (Verde):** Superávit de $200$ a $500\text{ kcal/dia}$.
   * **Alerta (Amarelo):** Superávit $> 500\text{ kcal/dia}$.
+  * Valores abaixo de $200\text{ kcal/dia}$ são mantidos como Saudável por baixo risco.
 
 ## 6. Regras de Negócio: Simulador de Impacto ("E se?")
 

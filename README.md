@@ -7,7 +7,7 @@ Aplicativo desktop para Windows desenvolvido em **Python** com **Flet** e **Post
 ## 1. Requisitos do Projeto
 
 ### Requisitos Funcionais (RF)
-* **RF01 — Avaliação Física:** Cadastrar e atualizar peso, altura, idade, sexo, $\%\text{GC}$ (opcional) e nível de NEAT.
+* **RF01 — Avaliação Física:** Cadastrar e atualizar peso, altura, idade, sexo, $\%\text{GC}$ ou massa livre de gordura (opcional) e nível de NEAT.
 * **RF02 — Registro de Treinos:** Cadastrar sessões de musculação (exercícios, séries, repetições, carga, tempo e intensidade de $1$ a $10$) e cardio (modalidade, tempo e intensidade de $1$ a $10$).
 * **RF03 — Registro de Dieta:** Cadastrar refeições diárias por calorias diretas ou por macronutrientes (proteínas, carboidratos e gorduras).
 * **RF04 — Motor Energético:** Calcular TMB, GET, Idade Metabólica e Saldo Calórico Real ($C_{\text{dieta}} - \text{GET}$).
@@ -30,21 +30,24 @@ calculadora preditiva de calorias/
 ├── README.md                               # Documentação geral e guia de instalação
 ├── Regra de Negocio.md                     # Fórmulas e regras do sistema
 ├── Roteiro de validação.md                 # Casos de teste (QA)
-├── main.py                                 # Ponto de entrada do app Flet
+├── main.py                                 # Planejado: ponto de entrada do app Flet
 ├── database/
-│   ├── schema.sql                          # Script de criação das tabelas no PostgreSQL
-│   └── connection.py                       # Conexão e operações no banco (CRUD)
+│   ├── schema.sql                          # Estrutura e dados iniciais do PostgreSQL
+│   ├── connection.py                       # Conexão com o PostgreSQL
+│   └── queries.py                          # Operações de banco
 ├── core/
 │   ├── calculos.py                         # TMB, GET, Musculação, Cardio, Dieta e Idade Metabólica
 │   ├── previsao.py                         # Projeção de peso, semáforo de saúde e simulador
 │   └── diagnostico.py                      # Regras de pontos fracos e recomendações
-└── ui/
+└── ui/                                     # Planejado para uma etapa futura
     ├── dashboard.py                        # Gráficos, resumo do GET, dieta e alertas
     ├── avaliacao.py                        # Formulário de avaliação física
     ├── treinos.py                          # Cadastro de musculação e cardio (intensidade 1-10)
     ├── dieta.py                            # Cadastro de refeições e macros diários
     └── simulador.py                        # Metas de peso e sliders de simulação
 ```
+
+> **Status atual:** `main.py` e os arquivos dentro de `ui/` ainda não foram implementados. O projeto atual contém o motor de cálculo, previsão, diagnóstico e acesso ao PostgreSQL; a interface Flet está prevista para uma etapa futura.
 
 ---
 

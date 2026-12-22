@@ -15,7 +15,7 @@ O banco de dados é dividido em dois grandes grupos lógicos:
 
 ## 2. Modelo Entidade-Relacionamento (MER)
 
-![Diagrama MER - Calculadora Preditiva de Calorias](database/mer.png)
+![Diagrama MER - Calculadora Preditiva de Calorias](database.drawio.png)
 
 
 
@@ -29,8 +29,11 @@ Abaixo está o mapeamento lógico das entidades e relacionamentos para o modelo 
 ### 3.1. Tabelas de Referência (`ref_*`)
 
 * **ref_neat** (<u>id</u>, nivel *(UK)*, descricao, multiplicador)
+  * `multiplicador` armazenado como fator aditivo NEAT (`0,20` a `0,50`)
 * **ref_cardio_met** (<u>id</u>, modalidade *(UK)*, met_min, met_max, observacao)
 * **ref_musculacao_coef** (<u>id</u>, categoria *(UK)*, met_base_min, met_base_max, kcal_por_serie_min, kcal_por_serie_max)
+* **ref_exercicios_musculacao** (<u>id</u>, nome *(UK)*, regiao, *categoria_id*, observacao)
+  * *categoria_id* referencia **ref_musculacao_coef** (id)
 * **ref_idade_metabolica** (<u>id</u>, sexo *(UK)*, idade *(UK)*, tmb_media_kcal)
 
 ### 3.2. Tabelas Operacionais (Dados do Usuário)
@@ -47,8 +50,9 @@ Abaixo está o mapeamento lógico das entidades e relacionamentos para o modelo 
 * **treinos_musculacao** (<u>id</u>, *usuario_id*, data_treino, nome_treino, duracao_min, intensidade, calorias_gastas, observacoes, criado_em)
   * *usuario_id* referencia **usuarios** (id) `ON DELETE CASCADE`
 
-* **treino_exercicios** (<u>id</u>, *treino_id*, *categoria_id*, nome_exercicio, series, repeticoes, carga_kg, intensidade, tonelagem_kg, calorias_estimadas)
+* **treino_exercicios** (<u>id</u>, *treino_id*, *exercicio_id*, *categoria_id*, nome_exercicio, series, repeticoes, carga_kg, intensidade, tonelagem_kg, calorias_estimadas)
   * *treino_id* referencia **treinos_musculacao** (id) `ON DELETE CASCADE`
+  * *exercicio_id* referencia **ref_exercicios_musculacao** (id)
   * *categoria_id* referencia **ref_musculacao_coef** (id)
 
 * **treinos_cardio** (<u>id</u>, *usuario_id*, *cardio_met_id*, data_treino, duracao_min, intensidade, met_calculado, calorias_gastas, observacoes, criado_em)
@@ -68,6 +72,8 @@ Abaixo está o mapeamento lógico das entidades e relacionamentos para o modelo 
 | `usuarios` → `treinos_musculacao` | **1 : N** | Um usuário realiza várias sessões de musculação. |
 | `treinos_musculacao` → `treino_exercicios` | **1 : N** | Cada sessão de musculação contém 1 ou mais exercícios detalhados. |
 | `ref_musculacao_coef` → `treino_exercicios` | **1 : N** | Cada exercício pertence a 1 categoria fixa (*Multiarticular* ou *Isolador*). |
+| `ref_musculacao_coef` → `ref_exercicios_musculacao` | **1 : N** | Cada exercício de referência pertence a 1 categoria fixa. |
+| `ref_exercicios_musculacao` → `treino_exercicios` | **1 : N** | Um exercício de referência pode ser usado em vários treinos. |
 | `usuarios` → `treinos_cardio` | **1 : N** | Um usuário realiza várias sessões de cardio. |
 | `ref_cardio_met` → `treinos_cardio` | **1 : N** | Cada sessão de cardio referencia 1 modalidade da tabela de METs. |
 | `usuarios` → `metas_peso` | **1 : N** | Um usuário pode manter histórico de metas, com uma marcada como `ativa = TRUE`. |
@@ -91,7 +97,7 @@ Abaixo está o mapeamento lógico das entidades e relacionamentos para o modelo 
 
 ## 5. Como Criar e Atualizar o Banco no VS Code
 
-1. Abra a extensão **Database Client** no VS Code e conecte-se ao PostgreSQL (`localhost:5432`).
+1. Abra a extensão **PostgreSQL da Microsoft** no VS Code e conecte-se ao PostgreSQL (`localhost:5432`).
 2. Crie o banco de dados com o nome **`calorias_db`**.
 3. Abra o arquivo `database/schema.sql`, selecione o banco `calorias_db` e execute o script completo.
-4. O script é **idempotente** (`CREATE TABLE IF NOT EXISTS` e `ON CONFLICT DO NOTHING`), podendo ser executado novamente sem duplicar os coeficientes fixos.
+4. O script é **idempotente** (`CREATE TABLE IF NOT EXISTS`, `ALTER ... IF NOT EXISTS` e `ON CONFLICT DO UPDATE`), podendo ser executado novamente para atualizar os coeficientes fixos.

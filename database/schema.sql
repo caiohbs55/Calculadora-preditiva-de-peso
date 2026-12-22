@@ -4,8 +4,25 @@ CREATE TABLE IF NOT EXISTS ref_neat (
     id SERIAL PRIMARY KEY,
     nivel VARCHAR(50) NOT NULL UNIQUE,
     descricao TEXT,
-    multiplicador NUMERIC(4,2) NOT NULL CHECK (multiplicador >= 1.00 AND multiplicador <= 2.00)
+    multiplicador NUMERIC(4,2) NOT NULL CHECK (multiplicador >= 0.20 AND multiplicador <= 0.50)
 );
+
+ALTER TABLE ref_neat
+    DROP CONSTRAINT IF EXISTS ref_neat_multiplicador_check;
+
+UPDATE ref_neat
+SET multiplicador = CASE nivel
+    WHEN 'Sedentário' THEN 0.20
+    WHEN 'Levemente Ativo' THEN 0.30
+    WHEN 'Moderadamente Ativo' THEN 0.40
+    WHEN 'Muito Ativo' THEN 0.50
+    ELSE multiplicador
+END
+WHERE nivel IN ('Sedentário', 'Levemente Ativo', 'Moderadamente Ativo', 'Muito Ativo');
+
+ALTER TABLE ref_neat
+    ADD CONSTRAINT ref_neat_multiplicador_check
+    CHECK (multiplicador >= 0.20 AND multiplicador <= 0.50);
 
 CREATE TABLE IF NOT EXISTS ref_cardio_met (
     id SERIAL PRIMARY KEY,
@@ -22,6 +39,15 @@ CREATE TABLE IF NOT EXISTS ref_musculacao_coef (
     met_base_max NUMERIC(4,2) NOT NULL,    -- Intensidade 10
     kcal_por_serie_min NUMERIC(5,2) NOT NULL,
     kcal_por_serie_max NUMERIC(5,2) NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS ref_exercicios_musculacao (
+    id SERIAL PRIMARY KEY,
+    nome VARCHAR(100) NOT NULL,
+    regiao VARCHAR(50) NOT NULL,
+    categoria_id INT NOT NULL REFERENCES ref_musculacao_coef(id),
+    observacao TEXT,
+    UNIQUE (nome, regiao)
 );
 
 CREATE TABLE IF NOT EXISTS ref_idade_metabolica (
@@ -95,6 +121,7 @@ CREATE TABLE IF NOT EXISTS treinos_musculacao (
 CREATE TABLE IF NOT EXISTS treino_exercicios (
     id SERIAL PRIMARY KEY,
     treino_id INT NOT NULL REFERENCES treinos_musculacao(id) ON DELETE CASCADE,
+    exercicio_id INT REFERENCES ref_exercicios_musculacao(id),
     categoria_id INT NOT NULL REFERENCES ref_musculacao_coef(id),
     nome_exercicio VARCHAR(100) NOT NULL, -- Ex: Supino Reto, Agachamento Livre
     series INT NOT NULL CHECK (series > 0),
@@ -104,6 +131,9 @@ CREATE TABLE IF NOT EXISTS treino_exercicios (
     tonelagem_kg NUMERIC(10,2) GENERATED ALWAYS AS (series * repeticoes * carga_kg) STORED,
     calorias_estimadas NUMERIC(6,2) DEFAULT 0 CHECK (calorias_estimadas >= 0)
 );
+
+ALTER TABLE treino_exercicios
+    ADD COLUMN IF NOT EXISTS exercicio_id INT REFERENCES ref_exercicios_musculacao(id);
 
 -- Sessão de cardio
 CREATE TABLE IF NOT EXISTS treinos_cardio (
@@ -152,26 +182,102 @@ CREATE INDEX IF NOT EXISTS idx_metas_usuario_ativa ON metas_peso(usuario_id, ati
 -- =========================================================
 
 INSERT INTO ref_neat (nivel, descricao, multiplicador) VALUES
-('Sedentário', 'Trabalho sentado, poucos passos por dia (< 5.000 passos)', 1.20),
-('Levemente Ativo', 'Rotina com deslocamentos leves (5.000 a 7.500 passos)', 1.30),
-('Moderadamente Ativo', 'Boa parte do dia em pé ou caminhando (7.500 a 10.000 passos)', 1.40),
-('Muito Ativo', 'Trabalho físico intenso (> 10.000 passos/dia)', 1.55)
-ON CONFLICT (nivel) DO NOTHING;
+('Sedentário', 'Trabalho sentado, poucos passos por dia (< 5.000 passos)', 0.20),
+('Levemente Ativo', 'Rotina com deslocamentos leves (5.000 a 7.500 passos)', 0.30),
+('Moderadamente Ativo', 'Boa parte do dia em pé ou caminhando (7.500 a 10.000 passos)', 0.40),
+('Muito Ativo', 'Trabalho físico intenso (> 10.000 passos/dia)', 0.50)
+ON CONFLICT (nivel) DO UPDATE
+SET descricao = EXCLUDED.descricao,
+    multiplicador = EXCLUDED.multiplicador;
+
+UPDATE ref_cardio_met
+SET modalidade = 'Simulador de Escada'
+WHERE modalidade = 'Escada (Simulador)'
+  AND NOT EXISTS (
+      SELECT 1 FROM ref_cardio_met WHERE modalidade = 'Simulador de Escada'
+  );
 
 INSERT INTO ref_cardio_met (modalidade, met_min, met_max, observacao) VALUES
-('Caminhada', 2.50, 5.00, 'De passo lento (3 km/h) até caminhada rápida (6,5 km/h)'),
-('Caminhada Inclinada', 4.50, 8.50, 'Esteira com inclinação de 5% a 15%'),
-('Bicicleta Ergométrica', 3.50, 10.50, 'De giro leve até alta carga/RPM'),
-('Elíptico (Transport)', 4.00, 9.00, 'Resistência leve até esforço vigoroso'),
-('Escada (Simulador)', 5.50, 11.00, 'Ritmo constante leve até alta velocidade'),
-('Corrida', 6.50, 14.50, 'Trote leve (7 km/h) até ritmo forte (14+ km/h)'),
+('Caminhada', 2.50, 5.50, 'De passo lento (3 km/h) até caminhada rápida (6,5 km/h)'),
+('Caminhada Inclinada', 5.00, 8.50, 'Esteira com inclinação de 5% a 15%'),
+('Bicicleta Ergométrica', 4.00, 10.00, 'De giro leve até alta carga/RPM'),
+('Elíptico (Transport)', 3.50, 8.00, 'Resistência leve até esforço vigoroso'),
+('Simulador de Escada', 6.00, 10.50, 'Ritmo constante leve até alta velocidade'),
+('Corrida', 6.00, 12.50, 'Trote leve (7 km/h) até ritmo forte (14+ km/h)'),
 ('Natação', 4.50, 10.00, 'Nado recreativo até estilo livre vigoroso')
-ON CONFLICT (modalidade) DO NOTHING;
+ON CONFLICT (modalidade) DO UPDATE
+SET met_min = EXCLUDED.met_min,
+    met_max = EXCLUDED.met_max,
+    observacao = EXCLUDED.observacao;
 
 INSERT INTO ref_musculacao_coef (categoria, met_base_min, met_base_max, kcal_por_serie_min, kcal_por_serie_max) VALUES
 ('Multiarticular', 3.50, 6.50, 8.00, 20.00),
 ('Isolador', 2.80, 5.00, 4.00, 10.00)
-ON CONFLICT (categoria) DO NOTHING;
+ON CONFLICT (categoria) DO UPDATE
+SET met_base_min = EXCLUDED.met_base_min,
+    met_base_max = EXCLUDED.met_base_max,
+    kcal_por_serie_min = EXCLUDED.kcal_por_serie_min,
+    kcal_por_serie_max = EXCLUDED.kcal_por_serie_max;
+
+INSERT INTO ref_exercicios_musculacao (nome, regiao, categoria_id, observacao)
+SELECT 'Supino Reto', 'Peito', id, 'Exercício composto para peito, ombros e tríceps'
+FROM ref_musculacao_coef WHERE categoria = 'Multiarticular'
+ON CONFLICT (nome, regiao) DO NOTHING;
+
+INSERT INTO ref_exercicios_musculacao (nome, regiao, categoria_id, observacao)
+SELECT 'Crucifixo', 'Peito', id, 'Exercício isolador para peito'
+FROM ref_musculacao_coef WHERE categoria = 'Isolador'
+ON CONFLICT (nome, regiao) DO NOTHING;
+
+INSERT INTO ref_exercicios_musculacao (nome, regiao, categoria_id, observacao)
+SELECT 'Puxada Frontal', 'Costas', id, 'Exercício composto para dorsais'
+FROM ref_musculacao_coef WHERE categoria = 'Multiarticular'
+ON CONFLICT (nome, regiao) DO NOTHING;
+
+INSERT INTO ref_exercicios_musculacao (nome, regiao, categoria_id, observacao)
+SELECT 'Remada Curvada', 'Costas', id, 'Exercício composto para costas'
+FROM ref_musculacao_coef WHERE categoria = 'Multiarticular'
+ON CONFLICT (nome, regiao) DO NOTHING;
+
+INSERT INTO ref_exercicios_musculacao (nome, regiao, categoria_id, observacao)
+SELECT 'Abdominal Crunch', 'Abdômen', id, 'Exercício isolador para abdômen'
+FROM ref_musculacao_coef WHERE categoria = 'Isolador'
+ON CONFLICT (nome, regiao) DO NOTHING;
+
+INSERT INTO ref_exercicios_musculacao (nome, regiao, categoria_id, observacao)
+SELECT 'Prancha', 'Abdômen', id, 'Exercício isométrico para o core'
+FROM ref_musculacao_coef WHERE categoria = 'Isolador'
+ON CONFLICT (nome, regiao) DO NOTHING;
+
+INSERT INTO ref_exercicios_musculacao (nome, regiao, categoria_id, observacao)
+SELECT 'Agachamento Livre', 'Pernas', id, 'Exercício composto para membros inferiores'
+FROM ref_musculacao_coef WHERE categoria = 'Multiarticular'
+ON CONFLICT (nome, regiao) DO NOTHING;
+
+INSERT INTO ref_exercicios_musculacao (nome, regiao, categoria_id, observacao)
+SELECT 'Extensora', 'Pernas', id, 'Exercício isolador para quadríceps'
+FROM ref_musculacao_coef WHERE categoria = 'Isolador'
+ON CONFLICT (nome, regiao) DO NOTHING;
+
+INSERT INTO ref_exercicios_musculacao (nome, regiao, categoria_id, observacao)
+SELECT 'Desenvolvimento', 'Ombros', id, 'Exercício composto para ombros'
+FROM ref_musculacao_coef WHERE categoria = 'Multiarticular'
+ON CONFLICT (nome, regiao) DO NOTHING;
+
+INSERT INTO ref_exercicios_musculacao (nome, regiao, categoria_id, observacao)
+SELECT 'Elevação Lateral', 'Ombros', id, 'Exercício isolador para deltóides'
+FROM ref_musculacao_coef WHERE categoria = 'Isolador'
+ON CONFLICT (nome, regiao) DO NOTHING;
+
+INSERT INTO ref_exercicios_musculacao (nome, regiao, categoria_id, observacao)
+SELECT 'Rosca Direta', 'Braços', id, 'Exercício isolador para bíceps'
+FROM ref_musculacao_coef WHERE categoria = 'Isolador'
+ON CONFLICT (nome, regiao) DO NOTHING;
+
+INSERT INTO ref_exercicios_musculacao (nome, regiao, categoria_id, observacao)
+SELECT 'Tríceps Pulley', 'Braços', id, 'Exercício isolador para tríceps'
+FROM ref_musculacao_coef WHERE categoria = 'Isolador'
+ON CONFLICT (nome, regiao) DO NOTHING;
 
 INSERT INTO ref_idade_metabolica (sexo, idade, tmb_media_kcal) VALUES
 ('M', 20, 1850), ('M', 30, 1780), ('M', 40, 1700), ('M', 50, 1610), ('M', 60, 1520), ('M', 70, 1430),
