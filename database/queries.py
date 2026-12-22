@@ -22,33 +22,10 @@ def listar_categorias_musculacao() -> list[dict]:
     """Retorna as categorias de musculação (Multiarticular / Isolador) e coeficientes."""
     query = """
         SELECT id, categoria, met_base_min, met_base_max, kcal_por_serie_min, kcal_por_serie_max
-        FROM ref_musculacao_coef
+        FROM ref_musculacao
         ORDER BY id;
     """
     return executar_consulta(query)
-
-
-def listar_exercicios_musculacao(regiao: str | None = None) -> list[dict]:
-    """Lista os exercícios de referência por região e classificação."""
-    if regiao is None:
-        query = """
-            SELECT e.id, e.nome, e.regiao, e.observacao,
-                   c.categoria, c.met_base_min, c.met_base_max
-            FROM ref_exercicios_musculacao e
-            JOIN ref_musculacao_coef c ON c.id = e.categoria_id
-            ORDER BY e.regiao, e.nome;
-        """
-        return executar_consulta(query)
-
-    query = """
-        SELECT e.id, e.nome, e.regiao, e.observacao,
-               c.categoria, c.met_base_min, c.met_base_max
-        FROM ref_exercicios_musculacao e
-        JOIN ref_musculacao_coef c ON c.id = e.categoria_id
-        WHERE e.regiao = %s
-        ORDER BY e.nome;
-    """
-    return executar_consulta(query, (regiao,))
 
 
 def listar_referencia_idade_metabolica(sexo: str) -> list[dict]:
@@ -66,7 +43,13 @@ def listar_referencia_idade_metabolica(sexo: str) -> list[dict]:
 # 2. USUÁRIOS
 # =========================================================
 
-def criar_usuario(nome: str, sexo: str, data_nascimento: date, altura_cm: float, neat_id: int = 1) -> int:
+def criar_usuario(
+    nome: str,
+    sexo: str,
+    data_nascimento: date,
+    altura_cm: float,
+    neat_id: int | None = None,
+) -> int:
     """Cadastra um novo usuário e retorna o ID criado."""
     query = """
         INSERT INTO usuarios (nome, sexo, data_nascimento, altura_cm, neat_id)
@@ -96,7 +79,7 @@ def listar_usuarios() -> list[dict]:
     return executar_consulta(query)
 
 
-def atualizar_neat_usuario(usuario_id: int, neat_id: int) -> int:
+def atualizar_neat_usuario(usuario_id: int, neat_id: int | None) -> int:
     """Atualiza o nível de NEAT de um usuário."""
     query = "UPDATE usuarios SET neat_id = %s WHERE id = %s;"
     return executar_comando(query, (neat_id, usuario_id))
@@ -109,7 +92,6 @@ def atualizar_neat_usuario(usuario_id: int, neat_id: int) -> int:
 def salvar_avaliacao(
     usuario_id: int,
     peso_kg: float,
-    percentual_gordura: float | None,
     massa_magra_kg: float | None,
     massa_gorda_kg: float | None,
     tmb_calculada: float,
@@ -121,15 +103,15 @@ def salvar_avaliacao(
     """Registra uma nova avaliação física e retorna o ID."""
     query = """
         INSERT INTO avaliacoes_fisicas (
-            usuario_id, data_avaliacao, peso_kg, percentual_gordura,
+            usuario_id, data_avaliacao, peso_kg,
             massa_magra_kg, massa_gorda_kg, tmb_calculada,
             formula_utilizada, idade_metabolica, observacoes
         )
-        VALUES (%s, COALESCE(%s, CURRENT_DATE), %s, %s, %s, %s, %s, %s, %s, %s)
+        VALUES (%s, COALESCE(%s, CURRENT_DATE), %s, %s, %s, %s, %s, %s, %s)
         RETURNING id;
     """
     params = (
-        usuario_id, data_avaliacao, peso_kg, percentual_gordura,
+        usuario_id, data_avaliacao, peso_kg,
         massa_magra_kg, massa_gorda_kg, tmb_calculada,
         formula_utilizada, idade_metabolica, observacoes,
     )
@@ -166,14 +148,17 @@ def listar_avaliacoes(usuario_id: int, limite: int = 30) -> list[dict]:
 def salvar_refeicao(
     usuario_id: int,
     tipo_refeicao: str,
-    descricao: str,
     calorias_kcal: float,
+    descricao: str | None = None,
     proteinas_g: float = 0,
     carboidratos_g: float = 0,
     gorduras_g: float = 0,
     data_registro: date | None = None,
 ) -> int:
-    """Salva uma refeição no diário alimentar e retorna o ID."""
+    """
+    Salva uma refeição no diário alimentar e retorna o ID.
+    tipo_refeicao deve ser: 'Café da Manhã', 'Almoço', 'Jantar' ou 'Lanche'.
+    """
     query = """
         INSERT INTO dieta_refeicoes (
             usuario_id, data_registro, tipo_refeicao, descricao,
@@ -213,6 +198,21 @@ def resumo_dieta_dia(usuario_id: int, data_registro: date) -> dict:
     return executar_consulta(query, (usuario_id, data_registro))[0]
 
 
+def listar_consumos_diarios(usuario_id: int, dias: int = 7) -> list[dict]:
+    """Retorna os totais calóricos dos últimos dias, do mais antigo ao mais recente."""
+    if dias <= 0:
+        raise ValueError("O número de dias deve ser maior que zero.")
+    query = """
+        SELECT data_registro, COALESCE(SUM(calorias_kcal), 0) AS total_calorias
+        FROM dieta_refeicoes
+        WHERE usuario_id = %s
+          AND data_registro >= CURRENT_DATE - (%s - 1)
+        GROUP BY data_registro
+        ORDER BY data_registro ASC;
+    """
+    return executar_consulta(query, (usuario_id, dias))
+
+
 def deletar_refeicao(refeicao_id: int) -> int:
     """Remove uma refeição pelo ID."""
     query = "DELETE FROM dieta_refeicoes WHERE id = %s;"
@@ -220,85 +220,45 @@ def deletar_refeicao(refeicao_id: int) -> int:
 
 
 # =========================================================
-# 5. TREINOS DE MUSCULAÇÃO E EXERCÍCIOS
+# 5. TREINOS DE MUSCULAÇÃO
 # =========================================================
 
 def salvar_treino_musculacao(
     usuario_id: int,
-    nome_treino: str,
+    dia_semana: str,
+    musculacao_id: int,
     duracao_min: int,
     intensidade: int,
-    calorias_gastas: float,
-    exercicios: list[dict],
-    data_treino: date | None = None,
+    calorias_gastas: float = 0,
     observacoes: str = "",
 ) -> int:
     """
-    Salva a sessão de musculação e sua lista de exercícios na mesma transação.
-    Cada item em 'exercicios' deve conter:
-    categoria_id, nome_exercicio, series, repeticoes, carga_kg, intensidade,
-    calorias_estimadas; exercicio_id é opcional.
+    Registra uma sessão de musculação e retorna o ID.
+    dia_semana deve ser: 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado' ou 'Domingo'.
     """
-    with get_cursor(commit=True) as cur:
-        cur.execute(
-            """
-            INSERT INTO treinos_musculacao (
-                usuario_id, data_treino, nome_treino, duracao_min,
-                intensidade, calorias_gastas, observacoes
-            )
-            VALUES (%s, COALESCE(%s, CURRENT_DATE), %s, %s, %s, %s, %s)
-            RETURNING id;
-            """,
-            (usuario_id, data_treino, nome_treino, duracao_min, intensidade, calorias_gastas, observacoes),
+    query = """
+        INSERT INTO treinos_musculacao (
+            usuario_id, dia_semana, musculacao_id, duracao_min,
+            intensidade, calorias_gastas, observacoes
         )
-        treino_id = cur.fetchone()["id"]
-
-        for ex in exercicios:
-            cur.execute(
-                """
-                INSERT INTO treino_exercicios (
-                    treino_id, exercicio_id, categoria_id, nome_exercicio,
-                    series, repeticoes, carga_kg, intensidade, calorias_estimadas
-                )
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s);
-                """,
-                (
-                    treino_id,
-                    ex.get("exercicio_id"),
-                    ex["categoria_id"],
-                    ex["nome_exercicio"],
-                    ex["series"],
-                    ex["repeticoes"],
-                    ex["carga_kg"],
-                    ex["intensidade"],
-                    ex.get("calorias_estimadas", 0),
-                ),
-            )
-        return treino_id
+        VALUES (%s, %s, %s, %s, %s, %s, %s)
+        RETURNING id;
+    """
+    params = (usuario_id, dia_semana, musculacao_id, duracao_min, intensidade, calorias_gastas, observacoes)
+    return executar_comando(query, params, retornar_id=True)
 
 
 def listar_treinos_musculacao(usuario_id: int, limite: int = 30) -> list[dict]:
-    """Lista o histórico de sessões de musculação do usuário."""
+    """Lista as sessões de musculação do usuário já trazendo a categoria."""
     query = """
-        SELECT * FROM treinos_musculacao
-        WHERE usuario_id = %s
-        ORDER BY data_treino DESC, id DESC
+        SELECT tm.*, rm.categoria
+        FROM treinos_musculacao tm
+        JOIN ref_musculacao rm ON tm.musculacao_id = rm.id
+        WHERE tm.usuario_id = %s
+        ORDER BY tm.criado_em DESC, tm.id DESC
         LIMIT %s;
     """
     return executar_consulta(query, (usuario_id, limite))
-
-
-def listar_exercicios_treino(treino_id: int) -> list[dict]:
-    """Retorna os exercícios de uma sessão específica com nome da categoria e tonelagem."""
-    query = """
-        SELECT e.*, c.categoria, r.nome AS exercicio_referencia, r.regiao
-        FROM treino_exercicios e
-        JOIN ref_musculacao_coef c ON e.categoria_id = c.id
-        LEFT JOIN ref_exercicios_musculacao r ON e.exercicio_id = r.id
-        WHERE e.treino_id = %s
-        ORDER BY e.id ASC;
-    """
-    return executar_consulta(query, (treino_id,))
 
 
 # =========================================================
@@ -308,67 +268,61 @@ def listar_exercicios_treino(treino_id: int) -> list[dict]:
 def salvar_treino_cardio(
     usuario_id: int,
     cardio_met_id: int,
+    dia_semana: str,
     duracao_min: int,
     intensidade: int,
-    met_calculado: float,
-    calorias_gastas: float,
-    data_treino: date | None = None,
+    met_calculado: float | None = None,
+    calorias_gastas: float = 0,
     observacoes: str = "",
 ) -> int:
-    """Registra uma sessão de cardio e retorna o ID."""
+    """
+    Registra uma sessão de cardio e retorna o ID.
+    dia_semana deve ser: 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado' ou 'Domingo'.
+    """
     query = """
         INSERT INTO treinos_cardio (
-            usuario_id, cardio_met_id, data_treino, duracao_min,
+            usuario_id, cardio_met_id, dia_semana, duracao_min,
             intensidade, met_calculado, calorias_gastas, observacoes
         )
-        VALUES (%s, %s, COALESCE(%s, CURRENT_DATE), %s, %s, %s, %s, %s)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
         RETURNING id;
     """
     params = (
-        usuario_id, cardio_met_id, data_treino, duracao_min,
+        usuario_id, cardio_met_id, dia_semana, duracao_min,
         intensidade, met_calculado, calorias_gastas, observacoes,
     )
     return executar_comando(query, params, retornar_id=True)
 
 
 def listar_treinos_cardio(usuario_id: int, limite: int = 30) -> list[dict]:
-    """Lista o histórico de cardios já trazendo o nome da modalidade."""
+    """Lista as sessões de cardio já trazendo o nome da modalidade."""
     query = """
         SELECT tc.*, r.modalidade
         FROM treinos_cardio tc
         JOIN ref_cardio_met r ON tc.cardio_met_id = r.id
         WHERE tc.usuario_id = %s
-        ORDER BY tc.data_treino DESC, tc.id DESC
+        ORDER BY tc.criado_em DESC, tc.id DESC
         LIMIT %s;
     """
     return executar_consulta(query, (usuario_id, limite))
 
 
-def listar_gastos_treino_semana(
-    usuario_id: int,
-    data_inicio: date,
-    data_fim: date,
-) -> dict:
-    """Soma musculação e cardio no intervalo semanal informado."""
+def listar_gastos_treino_semana(usuario_id: int) -> dict:
+    """Soma o gasto calórico semanal de musculação e cardio do usuário."""
     query = """
         SELECT
             COALESCE((
                 SELECT SUM(calorias_gastas)
                 FROM treinos_musculacao
                 WHERE usuario_id = %s
-                  AND data_treino BETWEEN %s AND %s
             ), 0) AS gasto_musculacao_semana,
             COALESCE((
                 SELECT SUM(calorias_gastas)
                 FROM treinos_cardio
                 WHERE usuario_id = %s
-                  AND data_treino BETWEEN %s AND %s
             ), 0) AS gasto_cardio_semana;
     """
-    return executar_consulta(
-        query,
-        (usuario_id, data_inicio, data_fim, usuario_id, data_inicio, data_fim),
-    )[0]
+    return executar_consulta(query, (usuario_id, usuario_id))[0]
 
 
 # =========================================================

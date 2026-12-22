@@ -30,7 +30,7 @@ calculadora preditiva de calorias/
 ├── README.md                               # Documentação geral e guia de instalação
 ├── Regra de Negocio.md                     # Fórmulas e regras do sistema
 ├── Roteiro de validação.md                 # Casos de teste (QA)
-├── main.py                                 # Planejado: ponto de entrada do app Flet
+├── main.py                                 # Ponto de entrada do app Flet
 ├── database/
 │   ├── schema.sql                          # Estrutura e dados iniciais do PostgreSQL
 │   ├── connection.py                       # Conexão com o PostgreSQL
@@ -39,15 +39,21 @@ calculadora preditiva de calorias/
 │   ├── calculos.py                         # TMB, GET, Musculação, Cardio, Dieta e Idade Metabólica
 │   ├── previsao.py                         # Projeção de peso, semáforo de saúde e simulador
 │   └── diagnostico.py                      # Regras de pontos fracos e recomendações
-└── ui/                                     # Planejado para uma etapa futura
-    ├── dashboard.py                        # Gráficos, resumo do GET, dieta e alertas
-    ├── avaliacao.py                        # Formulário de avaliação física
-    ├── treinos.py                          # Cadastro de musculação e cardio (intensidade 1-10)
-    ├── dieta.py                            # Cadastro de refeições e macros diários
-    └── simulador.py                        # Metas de peso e sliders de simulação
+├── ui/                                     # Interface desktop Flet
+│   ├── dashboard.py                        # Gráficos, resumo do GET, dieta e alertas
+│   ├── avaliacao.py                        # Formulário de avaliação física
+│   ├── treinos.py                          # Cadastro de musculação e cardio (intensidade 1-10)
+│   ├── dieta.py                            # Cadastro de refeições e macros diários
+│   └── simulador.py                        # Metas de peso e sliders de simulação
+├── tests/                                  # Testes automatizados
+│   ├── test_calculos.py
+│   ├── test_previsao.py
+│   ├── test_diagnostico.py
+│   └── test_schema.py
+└── requirements.txt                        # Dependências Python
 ```
 
-> **Status atual:** `main.py` e os arquivos dentro de `ui/` ainda não foram implementados. O projeto atual contém o motor de cálculo, previsão, diagnóstico e acesso ao PostgreSQL; a interface Flet está prevista para uma etapa futura.
+> **Status atual:** O motor de cálculo, previsão, diagnóstico, acesso ao PostgreSQL e interface Flet estão implementados. Execute os testes com `python -m unittest discover -s tests -v`.
 
 ---
 
@@ -96,7 +102,7 @@ python -m venv venv
 Com o `(venv)` ativo, instale todas as dependências de uma vez:
 
 ```powershell
-pip install flet matplotlib pandas numpy psycopg2-binary python-dotenv pyinstaller
+pip install -r requirements.txt
 ```
 
 ### 3.6. Configuração do Arquivo `.env`
@@ -130,9 +136,9 @@ flet pack main.py --name "CalculadoraCalorias"
 
 ## 4. Fluxo de Trabalho (Ordem de Desenvolvimento)
 
-1. **Etapa 1 — Banco de Dados (`database/`):** Criar o banco `calorias_db` com a extensão PostgreSQL do VS Code, executar `schema.sql` e testar a conexão em `connection.py`.
-2. **Etapa 2 — Regras de Negócio (`core/`):** Programar as funções de cálculo, previsão, dieta e diagnóstico, validando todas elas com os cenários do arquivo `testes_validacao.md`.
-3. **Etapa 3 — Navegação (`main.py`):** Montar a janela principal do Flet com menu lateral (`NavigationRail`) ligando as 5 abas: Dashboard, Avaliação Física, Treinos & Cardio, Dieta e Simulador.
-4. **Etapa 4 — Telas de Cadastro (`ui/avaliacao.py`, `ui/treinos.py`, `ui/dieta.py`):** Criar os formulários com sliders de intensidade ($1$ a $10$) salvando direto no PostgreSQL.
-5. **Etapa 5 — Dashboard e Simulador (`ui/dashboard.py`, `ui/simulador.py`):** Integrar gráficos, cards de diagnóstico e simulação em tempo real.
-6. **Etapa 6 — Validação e Empacotamento:** Rodar o checklist completo de `testes_validacao.md` e gerar o `.exe` para Windows.
+1. **Etapa 1 — Banco de Dados (`database/`):** Banco `calorias_db`, scripts SQL, conexão e consultas PostgreSQL.
+2. **Etapa 2 — Regras de Negócio (`core/`):** Cálculos, previsão, dieta e diagnóstico alinhados ao `Regra de Negocio.md`.
+3. **Etapa 3 — Navegação (`main.py`):** Janela Flet com menu lateral e 5 abas: Dashboard, Avaliação Física, Treinos & Cardio, Dieta e Simulador.
+4. **Etapa 4 — Telas de Cadastro (`ui/avaliacao.py`, `ui/treinos.py`, `ui/dieta.py`):** Formulários com intensidade `1–10` e persistência no PostgreSQL.
+5. **Etapa 5 — Dashboard e Simulador (`ui/dashboard.py`, `ui/simulador.py`):** Gráficos, diagnóstico e simulação sem alterar o banco.
+6. **Etapa 6 — Validação e Empacotamento:** Testes automatizados e comando `flet pack` para gerar o `.exe`.
