@@ -19,11 +19,9 @@ CREATE TABLE IF NOT EXISTS ref_cardio_met (
 
 CREATE TABLE IF NOT EXISTS ref_musculacao (
     id SERIAL PRIMARY KEY,
-    categoria VARCHAR(50) NOT NULL UNIQUE, -- Multiarticular, Isolador
+    categoria VARCHAR(50) NOT NULL UNIQUE, -- Grupo treinado (Inferiores, Superiores, Full Body, etc.)
     met_base_min NUMERIC(4,2) NOT NULL CHECK (met_base_min > 0),
-    met_base_max NUMERIC(4,2) NOT NULL CHECK (met_base_max >= met_base_min),
-    kcal_por_serie_min NUMERIC(5,2) NOT NULL CHECK (kcal_por_serie_min > 0),
-    kcal_por_serie_max NUMERIC(5,2) NOT NULL CHECK (kcal_por_serie_max >= kcal_por_serie_min)
+    met_base_max NUMERIC(4,2) NOT NULL CHECK (met_base_max >= met_base_min)
 );
 
 CREATE TABLE IF NOT EXISTS ref_idade_metabolica (
@@ -45,6 +43,9 @@ CREATE TABLE IF NOT EXISTS usuarios (
     data_nascimento DATE NOT NULL,
     altura_cm NUMERIC(5,2) NOT NULL CHECK (altura_cm BETWEEN 100 AND 250),
     neat_id INT REFERENCES ref_neat(id) ON DELETE SET NULL,
+    passos_diarios_medio INT CHECK (passos_diarios_medio >= 0),
+    gestante_lactante BOOLEAN NOT NULL DEFAULT FALSE,
+    fator_calibracao_get NUMERIC(5,3) NOT NULL DEFAULT 1.000 CHECK (fator_calibracao_get > 0),
     criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -53,6 +54,8 @@ CREATE TABLE IF NOT EXISTS avaliacoes_fisicas (
     usuario_id INT NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
     data_avaliacao DATE NOT NULL DEFAULT CURRENT_DATE,
     peso_kg NUMERIC(5,2) NOT NULL CHECK (peso_kg BETWEEN 30 AND 300),
+    percentual_gordura NUMERIC(5,2) CHECK (percentual_gordura BETWEEN 2 AND 70),
+    metodo_composicao VARCHAR(30), -- 'DEXA', 'Dobras Cutâneas', 'Bioimpedância', 'Outro'
     massa_magra_kg NUMERIC(5,2) CHECK (massa_magra_kg >= 0),
     massa_gorda_kg NUMERIC(5,2) CHECK (massa_gorda_kg >= 0),
     tmb_calculada NUMERIC(7,2),
@@ -84,7 +87,7 @@ CREATE TABLE IF NOT EXISTS dieta_refeicoes (
 -- 3. TREINOS (MUSCULAÇÃO E CARDIO)
 -- =========================================================
 
--- Sessão de musculação
+-- Sessão de musculação (máximo 1 registro por dia da semana por usuário)
 CREATE TABLE IF NOT EXISTS treinos_musculacao (
     id SERIAL PRIMARY KEY,
     usuario_id INT NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
@@ -94,18 +97,23 @@ CREATE TABLE IF NOT EXISTS treinos_musculacao (
     intensidade INT NOT NULL CHECK (intensidade BETWEEN 1 AND 10),
     calorias_gastas NUMERIC(7,2) DEFAULT 0 CHECK (calorias_gastas >= 0),
     observacoes TEXT,
-    criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (usuario_id, dia_semana)
 );
 
--- Sessão de cardio
+-- Sessão de cardio (permite múltiplos registros no mesmo dia da semana)
 CREATE TABLE IF NOT EXISTS treinos_cardio (
     id SERIAL PRIMARY KEY,
     usuario_id INT NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
     cardio_met_id INT NOT NULL REFERENCES ref_cardio_met(id),
     dia_semana VARCHAR(15) NOT NULL CHECK (dia_semana IN ('Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado', 'Domingo')),
-    duracao_min INT NOT NULL CHECK (duracao_min > 0),
-    intensidade INT NOT NULL CHECK (intensidade BETWEEN 1 AND 10),
+    duracao_min INT CHECK (duracao_min > 0),
+    intensidade INT CHECK (intensidade BETWEEN 1 AND 10),
+    velocidade_kmh NUMERIC(5,2) CHECK (velocidade_kmh > 0),
+    inclinacao_pct NUMERIC(5,2) CHECK (inclinacao_pct >= 0),
+    potencia_watts NUMERIC(6,2) CHECK (potencia_watts > 0),
     met_calculado NUMERIC(4,2),
+    calorias_informadas BOOLEAN NOT NULL DEFAULT FALSE,
     calorias_gastas NUMERIC(7,2) DEFAULT 0 CHECK (calorias_gastas >= 0),
     observacoes TEXT,
     criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
@@ -123,7 +131,9 @@ CREATE TABLE IF NOT EXISTS metas_peso (
     data_inicio DATE NOT NULL DEFAULT CURRENT_DATE,
     data_alvo DATE NOT NULL CHECK (data_alvo > data_inicio),
     ritmo_semanal_kg NUMERIC(4,2),
+    ritmo_semanal_pct NUMERIC(5,2),
     deficit_superavit_diario NUMERIC(7,2),
+    consumo_alvo_kcal NUMERIC(7,2),
     status_saude VARCHAR(20) CHECK (status_saude IN ('Saudavel', 'Alerta', 'Risco')),
     ativa BOOLEAN DEFAULT TRUE,
     criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
@@ -138,3 +148,54 @@ CREATE INDEX IF NOT EXISTS idx_dieta_usuario_data ON dieta_refeicoes(usuario_id,
 CREATE INDEX IF NOT EXISTS idx_musculacao_usuario_dia ON treinos_musculacao(usuario_id, dia_semana);
 CREATE INDEX IF NOT EXISTS idx_cardio_usuario_dia ON treinos_cardio(usuario_id, dia_semana);
 CREATE INDEX IF NOT EXISTS idx_metas_usuario_ativa ON metas_peso(usuario_id, ativa);
+
+-- =========================================================
+-- 6. INSERTS DE DADOS DE REFERÊNCIA (SEED)
+-- =========================================================
+
+INSERT INTO ref_neat (nivel, descricao, multiplicador) VALUES
+    ('Sedentário', 'Trabalho de escritório / pouca movimentação fora do treino', 0.20),
+    ('Levemente Ativo', 'Caminhadas leves ou atividades domésticas ocasionais', 0.30),
+    ('Moderadamente Ativo', 'Rotina em pé ou movimentação frequente ao longo do dia', 0.40),
+    ('Muito Ativo', 'Trabalho físico intenso ou alto volume diário de passos', 0.50)
+ON CONFLICT (nivel) DO UPDATE SET
+    descricao = EXCLUDED.descricao,
+    multiplicador = EXCLUDED.multiplicador;
+
+INSERT INTO ref_cardio_met (modalidade, met_min, met_max, observacao) VALUES
+    ('Caminhada', 2.50, 5.50, 'Caminhada leve a rápida em terreno plano'),
+    ('Caminhada Inclinada', 5.00, 8.50, 'Caminhada em esteira com inclinação'),
+    ('Bicicleta Ergométrica', 4.00, 10.00, 'Esforço leve a vigoroso em bicicleta'),
+    ('Elíptico (Transport)', 3.50, 8.00, 'Treino aeróbico contínuo no elíptico'),
+    ('Simulador de Escada', 6.00, 10.50, 'Subida contínua em simulador de escada'),
+    ('Corrida', 6.00, 12.50, 'Trote leve a corrida intensa'),
+    ('Natação', 4.50, 10.00, 'Nado recreativo a ritmo vigoroso')
+ON CONFLICT (modalidade) DO UPDATE SET
+    met_min = EXCLUDED.met_min,
+    met_max = EXCLUDED.met_max,
+    observacao = EXCLUDED.observacao;
+
+INSERT INTO ref_musculacao (categoria, met_base_min, met_base_max) VALUES
+    ('Inferiores / Pernas', 3.50, 6.00),
+    ('Corpo Inteiro (Full Body)', 3.50, 6.00),
+    ('Superiores / Costas / Peito', 3.00, 5.50),
+    ('Ombros / Braços / Abdômen', 2.80, 5.00)
+ON CONFLICT (categoria) DO UPDATE SET
+    met_base_min = EXCLUDED.met_base_min,
+    met_base_max = EXCLUDED.met_base_max;
+
+INSERT INTO ref_idade_metabolica (sexo, idade, tmb_media_kcal) VALUES
+    ('M', 20, 1780.00),
+    ('M', 30, 1720.00),
+    ('M', 40, 1660.00),
+    ('M', 50, 1590.00),
+    ('M', 60, 1510.00),
+    ('M', 70, 1430.00),
+    ('F', 20, 1420.00),
+    ('F', 30, 1370.00),
+    ('F', 40, 1320.00),
+    ('F', 50, 1260.00),
+    ('F', 60, 1200.00),
+    ('F', 70, 1140.00)
+ON CONFLICT (sexo, idade) DO UPDATE SET
+    tmb_media_kcal = EXCLUDED.tmb_media_kcal;

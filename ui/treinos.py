@@ -9,7 +9,6 @@ from core.calculos import (
 )
 from database.queries import (
     listar_categorias_musculacao,
-    listar_exercicios_musculacao,
     listar_modalidades_cardio,
     salvar_treino_cardio,
     salvar_treino_musculacao,

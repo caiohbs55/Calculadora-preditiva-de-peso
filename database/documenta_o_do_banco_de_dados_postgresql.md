@@ -42,7 +42,9 @@ Os padrões usados pelo código são:
 
 ---
 
-## 3. Modelo lógico
+## 3. Modelo lógico e relacional
+
+### 3.1. Modelo lógico
 
 O banco possui quatro tabelas de referência e cinco tabelas operacionais.
 
@@ -60,6 +62,47 @@ usuarios 1 ─── N metas_peso
 ```
 
 `ref_idade_metabolica` não possui chave estrangeira para `avaliacoes_fisicas`; a consulta é feita pelo Python usando sexo e idade.
+
+---
+
+### 3.2. Modelo relacional
+
+O diagrama abaixo representa as tabelas, chaves primárias, chaves estrangeiras e restrições presentes no `schema.sql`.
+
+![Modelo Relacional — Calculadora Preditiva de Calorias](database.drawio.png)
+
+### 3.3. Mapeamento relacional
+
+| Relação | Chave primária | Chaves estrangeiras | Restrições relevantes |
+| :--- | :--- | :--- | :--- |
+| `ref_neat` | `id` | — | `nivel` único; `multiplicador` entre `0,20` e `0,50`. |
+| `ref_cardio_met` | `id` | — | `modalidade` única; `met_max >= met_min`. |
+| `ref_musculacao` | `id` | — | `categoria` única; limites MET e kcal válidos. |
+| `ref_idade_metabolica` | `id` | — | `sexo` em `M/F`; `idade` entre `15` e `90`; (`sexo`, `idade`) único. |
+| `usuarios` | `id` | `neat_id -> ref_neat(id)` | `sexo` em `M/F`; altura entre `100` e `250`; FK com `ON DELETE SET NULL`. |
+| `avaliacoes_fisicas` | `id` | `usuario_id -> usuarios(id)` | Peso entre `30` e `300`; massas não negativas; soma das massas não pode exceder o peso; FK com `ON DELETE CASCADE`. |
+| `dieta_refeicoes` | `id` | `usuario_id -> usuarios(id)` | Tipo restrito a quatro valores; calorias e macros não negativos; FK com `ON DELETE CASCADE`. |
+| `treinos_musculacao` | `id` | `usuario_id -> usuarios(id)`; `musculacao_id -> ref_musculacao(id)` | Dia válido; duração positiva; intensidade entre `1` e `10`; FK de usuário com `ON DELETE CASCADE`. |
+| `treinos_cardio` | `id` | `usuario_id -> usuarios(id)`; `cardio_met_id -> ref_cardio_met(id)` | Dia válido; duração positiva; intensidade entre `1` e `10`; FK de usuário com `ON DELETE CASCADE`. |
+| `metas_peso` | `id` | `usuario_id -> usuarios(id)` | Pesos entre `30` e `300`; `data_alvo > data_inicio`; status limitado; FK com `ON DELETE CASCADE`. |
+
+As relações entre tabelas operacionais e usuários são `1:N`:
+
+```text
+usuarios (1) ─── (N) avaliacoes_fisicas
+usuarios (1) ─── (N) dieta_refeicoes
+usuarios (1) ─── (N) treinos_musculacao
+usuarios (1) ─── (N) treinos_cardio
+usuarios (1) ─── (N) metas_peso
+```
+
+As relações das referências são:
+
+```text
+ref_neat (1) ─── (N) usuarios
+ref_musculacao (1) ─── (N) treinos_musculacao
+ref_cardio_met (1) ─── (N) treinos_cardio
+```
 
 ---
 

@@ -19,9 +19,9 @@ def listar_modalidades_cardio() -> list[dict]:
 
 
 def listar_categorias_musculacao() -> list[dict]:
-    """Retorna as categorias de musculação (Multiarticular / Isolador) e coeficientes."""
+    """Retorna os grupos treinados de musculação e seus METs mínimo e máximo."""
     query = """
-        SELECT id, categoria, met_base_min, met_base_max, kcal_por_serie_min, kcal_por_serie_max
+        SELECT id, categoria, met_base_min, met_base_max
         FROM ref_musculacao
         ORDER BY id;
     """
@@ -49,14 +49,51 @@ def criar_usuario(
     data_nascimento: date,
     altura_cm: float,
     neat_id: int | None = None,
+    passos_diarios_medio: int | None = None,
+    gestante_lactante: bool = False,
 ) -> int:
     """Cadastra um novo usuário e retorna o ID criado."""
     query = """
-        INSERT INTO usuarios (nome, sexo, data_nascimento, altura_cm, neat_id)
-        VALUES (%s, %s, %s, %s, %s)
+        INSERT INTO usuarios (
+            nome, sexo, data_nascimento, altura_cm, neat_id,
+            passos_diarios_medio, gestante_lactante
+        )
+        VALUES (%s, %s, %s, %s, %s, %s, %s)
         RETURNING id;
     """
-    return executar_comando(query, (nome, sexo, data_nascimento, altura_cm, neat_id), retornar_id=True)
+    return executar_comando(
+        query,
+        (nome, sexo, data_nascimento, altura_cm, neat_id, passos_diarios_medio, gestante_lactante),
+        retornar_id=True,
+    )
+
+
+def atualizar_usuario(
+    usuario_id: int,
+    nome: str,
+    sexo: str,
+    data_nascimento: date,
+    altura_cm: float,
+    neat_id: int | None = None,
+    passos_diarios_medio: int | None = None,
+    gestante_lactante: bool = False,
+) -> int:
+    """Atualiza os dados cadastrais de um usuário existente."""
+    query = """
+        UPDATE usuarios
+        SET nome = %s,
+            sexo = %s,
+            data_nascimento = %s,
+            altura_cm = %s,
+            neat_id = %s,
+            passos_diarios_medio = %s,
+            gestante_lactante = %s
+        WHERE id = %s;
+    """
+    return executar_comando(
+        query,
+        (nome, sexo, data_nascimento, altura_cm, neat_id, passos_diarios_medio, gestante_lactante, usuario_id),
+    )
 
 
 def buscar_usuario(usuario_id: int) -> dict | None:
@@ -75,7 +112,12 @@ def buscar_usuario(usuario_id: int) -> dict | None:
 
 def listar_usuarios() -> list[dict]:
     """Lista todos os usuários cadastrados."""
-    query = "SELECT id, nome, sexo, data_nascimento, altura_cm, neat_id FROM usuarios ORDER BY nome;"
+    query = """
+        SELECT id, nome, sexo, data_nascimento, altura_cm, neat_id,
+               passos_diarios_medio, gestante_lactante, fator_calibracao_get
+        FROM usuarios
+        ORDER BY nome;
+    """
     return executar_consulta(query)
 
 
@@ -83,6 +125,12 @@ def atualizar_neat_usuario(usuario_id: int, neat_id: int | None) -> int:
     """Atualiza o nível de NEAT de um usuário."""
     query = "UPDATE usuarios SET neat_id = %s WHERE id = %s;"
     return executar_comando(query, (neat_id, usuario_id))
+
+
+def atualizar_fator_calibracao_get(usuario_id: int, fator_calibracao_get: float) -> int:
+    """Atualiza o fator empírico de calibração do GET de um usuário."""
+    query = "UPDATE usuarios SET fator_calibracao_get = %s WHERE id = %s;"
+    return executar_comando(query, (fator_calibracao_get, usuario_id))
 
 
 # =========================================================
@@ -96,22 +144,26 @@ def salvar_avaliacao(
     massa_gorda_kg: float | None,
     tmb_calculada: float,
     formula_utilizada: str,
-    idade_metabolica: int | None,
+    idade_metabolica: int | None = None,
     data_avaliacao: date | None = None,
     observacoes: str = "",
+    percentual_gordura: float | None = None,
+    metodo_composicao: str | None = None,
 ) -> int:
     """Registra uma nova avaliação física e retorna o ID."""
     query = """
         INSERT INTO avaliacoes_fisicas (
             usuario_id, data_avaliacao, peso_kg,
+            percentual_gordura, metodo_composicao,
             massa_magra_kg, massa_gorda_kg, tmb_calculada,
             formula_utilizada, idade_metabolica, observacoes
         )
-        VALUES (%s, COALESCE(%s, CURRENT_DATE), %s, %s, %s, %s, %s, %s, %s)
+        VALUES (%s, COALESCE(%s, CURRENT_DATE), %s, %s, %s, %s, %s, %s, %s, %s, %s)
         RETURNING id;
     """
     params = (
         usuario_id, data_avaliacao, peso_kg,
+        percentual_gordura, metodo_composicao,
         massa_magra_kg, massa_gorda_kg, tmb_calculada,
         formula_utilizada, idade_metabolica, observacoes,
     )
@@ -233,7 +285,7 @@ def salvar_treino_musculacao(
     observacoes: str = "",
 ) -> int:
     """
-    Registra uma sessão de musculação e retorna o ID.
+    Registra ou atualiza a sessão de musculação do dia da semana (1 por dia) e retorna o ID.
     dia_semana deve ser: 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado' ou 'Domingo'.
     """
     query = """
@@ -242,6 +294,13 @@ def salvar_treino_musculacao(
             intensidade, calorias_gastas, observacoes
         )
         VALUES (%s, %s, %s, %s, %s, %s, %s)
+        ON CONFLICT (usuario_id, dia_semana) DO UPDATE SET
+            musculacao_id = EXCLUDED.musculacao_id,
+            duracao_min = EXCLUDED.duracao_min,
+            intensidade = EXCLUDED.intensidade,
+            calorias_gastas = EXCLUDED.calorias_gastas,
+            observacoes = EXCLUDED.observacoes,
+            criado_em = CURRENT_TIMESTAMP
         RETURNING id;
     """
     params = (usuario_id, dia_semana, musculacao_id, duracao_min, intensidade, calorias_gastas, observacoes)
@@ -269,27 +328,33 @@ def salvar_treino_cardio(
     usuario_id: int,
     cardio_met_id: int,
     dia_semana: str,
-    duracao_min: int,
-    intensidade: int,
+    duracao_min: int | None = None,
+    intensidade: int | None = None,
     met_calculado: float | None = None,
     calorias_gastas: float = 0,
     observacoes: str = "",
+    velocidade_kmh: float | None = None,
+    inclinacao_pct: float | None = None,
+    potencia_watts: float | None = None,
+    calorias_informadas: bool = False,
 ) -> int:
     """
-    Registra uma sessão de cardio e retorna o ID.
-    dia_semana deve ser: 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado' ou 'Domingo'.
+    Registra uma sessão de cardio (aceita múltiplos por dia da semana) e retorna o ID.
+    Suporta cálculo por intensidade (1-10), dados objetivos (ACSM) ou calorias diretas.
     """
     query = """
         INSERT INTO treinos_cardio (
             usuario_id, cardio_met_id, dia_semana, duracao_min,
-            intensidade, met_calculado, calorias_gastas, observacoes
+            intensidade, velocidade_kmh, inclinacao_pct, potencia_watts,
+            met_calculado, calorias_informadas, calorias_gastas, observacoes
         )
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         RETURNING id;
     """
     params = (
         usuario_id, cardio_met_id, dia_semana, duracao_min,
-        intensidade, met_calculado, calorias_gastas, observacoes,
+        intensidade, velocidade_kmh, inclinacao_pct, potencia_watts,
+        met_calculado, calorias_informadas, calorias_gastas, observacoes,
     )
     return executar_comando(query, params, retornar_id=True)
 
@@ -338,6 +403,8 @@ def salvar_meta_peso(
     deficit_superavit_diario: float,
     status_saude: str,
     data_inicio: date | None = None,
+    ritmo_semanal_pct: float | None = None,
+    consumo_alvo_kcal: float | None = None,
 ) -> int:
     """Desativa metas anteriores do usuário e salva uma nova meta ativa."""
     with get_cursor(commit=True) as cur:
@@ -349,14 +416,16 @@ def salvar_meta_peso(
             """
             INSERT INTO metas_peso (
                 usuario_id, peso_inicial_kg, peso_alvo_kg, data_inicio,
-                data_alvo, ritmo_semanal_kg, deficit_superavit_diario, status_saude, ativa
+                data_alvo, ritmo_semanal_kg, ritmo_semanal_pct,
+                deficit_superavit_diario, consumo_alvo_kcal, status_saude, ativa
             )
-            VALUES (%s, %s, %s, COALESCE(%s, CURRENT_DATE), %s, %s, %s, %s, TRUE)
+            VALUES (%s, %s, %s, COALESCE(%s, CURRENT_DATE), %s, %s, %s, %s, %s, %s, TRUE)
             RETURNING id;
             """,
             (
                 usuario_id, peso_inicial_kg, peso_alvo_kg, data_inicio,
-                data_alvo, ritmo_semanal_kg, deficit_superavit_diario, status_saude,
+                data_alvo, ritmo_semanal_kg, ritmo_semanal_pct,
+                deficit_superavit_diario, consumo_alvo_kcal, status_saude,
             ),
         )
         return cur.fetchone()["id"]
