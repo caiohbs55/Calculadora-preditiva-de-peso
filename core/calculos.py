@@ -44,11 +44,54 @@ def calcular_idade(data_nascimento: date, data_ref: date | None = None) -> int:
     return idade
 
 
+_METODOS_COMPOSICAO_BAIXA_CONFIABILIDADE = {
+    "bioimpedancia",
+    "bioimpedância",
+    "bia",
+    "outro",
+}
+
+
+def calcular_imc(peso_kg: Numero, altura_cm: Numero) -> float:
+    """Calcula o Índice de Massa Corporal (kg/m²)."""
+    peso = _to_float(peso_kg)
+    altura_m = _to_float(altura_cm) / 100.0
+    if peso <= 0 or altura_m <= 0:
+        raise ValueError("Peso e altura devem ser maiores que zero.")
+    return round(peso / (altura_m ** 2), 2)
+
+
+def validar_perfil_clinico(
+    idade: int,
+    gestante_lactante: bool = False,
+    peso_alvo_kg: Numero | None = None,
+    altura_cm: Numero | None = None,
+    objetivo_emagrecimento: bool = False,
+) -> list[str]:
+    """
+    Valida restrições clínicas da Seção 2.1 / RN09:
+    - Idade mínima de 18 anos.
+    - Bloqueio de déficit automático para gestantes/lactantes.
+    - Bloqueio de peso-alvo com IMC < 18,5 kg/m².
+    Retorna lista de violações (vazia se válido).
+    """
+    erros: list[str] = []
+    if idade < 18:
+        erros.append("Idade mínima para metas automáticas é de 18 anos (menores exigem acompanhamento especializado).")
+    if gestante_lactante and objetivo_emagrecimento:
+        erros.append("Metas automáticas de déficit calórico são contraindicadas durante gestação ou lactação.")
+    if peso_alvo_kg is not None and altura_cm is not None:
+        imc_alvo = calcular_imc(peso_alvo_kg, altura_cm)
+        if imc_alvo < 18.5:
+            erros.append(f"Peso-alvo resulta em IMC de {imc_alvo:.1f} kg/m², abaixo do mínimo saudável (18,5 kg/m²).")
+    return erros
+
+
 def calcular_composicao_corporal(
     peso_kg: Numero,
     percentual_gordura: Numero | None = None,
 ) -> dict[str, float | None]:
-    """Calcula massa gorda e massa magra a partir do peso e % de gordura."""
+    """Calcula massa gorda e massa magra a partir do peso e % de gordura (2% a 70%)."""
     peso = _to_float(peso_kg)
     if peso <= 0:
         raise ValueError("O peso deve ser maior que zero.")
@@ -57,8 +100,8 @@ def calcular_composicao_corporal(
         return {"massa_gorda_kg": None, "massa_magra_kg": None}
 
     bf = _to_float(percentual_gordura)
-    if not (3.0 <= bf <= 65.0):
-        raise ValueError("Percentual de gordura deve estar entre 3% e 65%.")
+    if not (2.0 <= bf <= 70.0):
+        raise ValueError("Percentual de gordura deve estar entre 2% e 70%.")
 
     massa_gorda = round(peso * (bf / 100.0), 2)
     massa_magra = round(peso - massa_gorda, 2)
@@ -66,8 +109,15 @@ def calcular_composicao_corporal(
 
 
 # =========================================================
-# 2. TMB, IDADE METABÓLICA E GET
+# 2. TMB, IDADE METABÓLICA, NEAT E GET
 # =========================================================
+
+def _metodo_composicao_confiavel(metodo_composicao: str | None) -> bool:
+    """Retorna True se o método de medição de %GC for confiável para Katch-McArdle."""
+    if not metodo_composicao:
+        return True
+    return metodo_composicao.strip().lower() not in _METODOS_COMPOSICAO_BAIXA_CONFIABILIDADE
+
 
 def calcular_tmb(
     peso_kg: Numero,
@@ -76,12 +126,12 @@ def calcular_tmb(
     sexo: str,
     percentual_gordura: Numero | None = None,
     massa_magra_kg: Numero | None = None,
+    metodo_composicao: str | None = None,
 ) -> tuple[float, str]:
     """
-    Calcula a Taxa Metabólica Basal (kcal/dia):
-    - Com MLG informada: Katch-McArdle (370 + 21.6 * massa_magra_kg).
-    - Com % de gordura: calcula a MLG e usa Katch-McArdle.
-    - Sem % de gordura: Mifflin-St Jeor (+5 para M, -161 para F).
+    RN01: Calcula a Taxa Metabólica Basal (kcal/dia):
+    - Com MLG ou %GC obtidos por método confiável (ex.: DEXA, Dobras Cutâneas): Katch-McArdle.
+    - Sem composição corporal ou com método de baixa confiabilidade (ex.: Bioimpedância): Mifflin-St Jeor.
     Retorna (tmb_calculada, nome_formula).
     """
     peso = _to_float(peso_kg)
@@ -97,25 +147,50 @@ def calcular_tmb(
     if sexo_norm not in ("M", "F"):
         raise ValueError("Sexo deve ser 'M' ou 'F'.")
 
-    if massa_magra_kg is not None:
-        mlg = _to_float(massa_magra_kg)
-        if mlg <= 0:
-            raise ValueError("A massa magra deve ser maior que zero.")
-        if mlg > peso:
-            raise ValueError("A massa magra não pode ser maior que o peso.")
-        tmb = 370.0 + (21.6 * mlg)
-        return round(tmb, 2), "Katch-McArdle"
+    if _metodo_composicao_confiavel(metodo_composicao):
+        if massa_magra_kg is not None:
+            mlg = _to_float(massa_magra_kg)
+            if mlg <= 0:
+                raise ValueError("A massa magra deve ser maior que zero.")
+            if mlg > peso:
+                raise ValueError("A massa magra não pode ser maior que o peso.")
+            tmb = 370.0 + (21.6 * mlg)
+            return round(tmb, 2), "Katch-McArdle"
 
-    if percentual_gordura is not None:
-        comp = calcular_composicao_corporal(peso, percentual_gordura)
-        tmb = 370.0 + (21.6 * comp["massa_magra_kg"])
-        return round(tmb, 2), "Katch-McArdle"
+        if percentual_gordura is not None:
+            comp = calcular_composicao_corporal(peso, percentual_gordura)
+            tmb = 370.0 + (21.6 * comp["massa_magra_kg"])
+            return round(tmb, 2), "Katch-McArdle"
 
     if sexo_norm == "M":
         tmb = (10.0 * peso) + (6.25 * altura) - (5.0 * idade) + 5.0
     else:
         tmb = (10.0 * peso) + (6.25 * altura) - (5.0 * idade) - 161.0
     return round(tmb, 2), "Mifflin-St Jeor"
+
+
+def calcular_neat_fator_por_passos(
+    passos_diarios: int,
+    minutos_caminhada_cardio_dia: Numero = 0,
+) -> float:
+    """
+    RN04: Mapeia a média de passos diários para o fator de NEAT (0.10 a 0.16),
+    descontando passos equivalentes (~100 passos/min) de caminhadas já registradas no cardio.
+    """
+    if isinstance(passos_diarios, bool) or passos_diarios < 0:
+        raise ValueError("Passos diários deve ser um inteiro não negativo.")
+    min_cam = _to_float(minutos_caminhada_cardio_dia)
+    if min_cam < 0:
+        raise ValueError("Minutos de caminhada no cardio não podem ser negativos.")
+
+    passos_liquidos = max(0.0, float(passos_diarios) - (min_cam * 100.0))
+    if passos_liquidos < 5000:
+        return 0.10
+    if passos_liquidos < 7500:
+        return 0.12
+    if passos_liquidos < 10000:
+        return 0.14
+    return 0.16
 
 
 def calcular_idade_metabolica(
@@ -155,29 +230,35 @@ def calcular_get(
     neat_fator: Numero,
     gasto_musculacao_dia: Numero = 0,
     gasto_cardio_dia: Numero = 0,
+    fator_calibracao: Numero = 1.0,
+    margem_faixa_pct: Numero = 7.5,
 ) -> dict[str, float]:
     """
-    Calcula o Gasto Energético Total diário conforme a Regra de Negócio:
-    GET = (TMB + NEAT + TreinoDiario) * 1.10
-    Onde NEAT é um fator aditivo: NEAT = TMB * neat_fator.
+    RN04: Calcula o Gasto Energético Total diário conforme a Regra de Negócio:
+    GET = (TMB + NEAT + TreinoDiario) * 1.10 * fator_calibracao
+    Onde NEAT = TMB * neat_fator. Também retorna a faixa estimada (±margem_faixa_pct%).
     """
     tmb_val = _to_float(tmb)
     fator = _to_float(neat_fator)
     musc = _to_float(gasto_musculacao_dia)
     cardio = _to_float(gasto_cardio_dia)
+    calib = _to_float(fator_calibracao)
+    margem = _to_float(margem_faixa_pct) / 100.0
 
     if tmb_val <= 0:
         raise ValueError("A TMB deve ser maior que zero.")
-    if not (0.20 <= fator <= 0.50):
-        raise ValueError("O fator de NEAT deve estar entre 0.20 e 0.50.")
+    if not (0.05 <= fator <= 0.50):
+        raise ValueError("O fator de NEAT deve estar entre 0.05 e 0.50.")
     if musc < 0 or cardio < 0:
         raise ValueError("Os gastos de treino não podem ser negativos.")
+    if calib <= 0:
+        raise ValueError("O fator de calibração deve ser maior que zero.")
 
     neat_extra = tmb_val * fator
     treino_diario = musc + cardio
     subtotal_sem_eta = tmb_val + neat_extra + treino_diario
     eta = subtotal_sem_eta * 0.10
-    get_total = subtotal_sem_eta * 1.10
+    get_total = subtotal_sem_eta * 1.10 * calib
 
     return {
         "tmb": round(tmb_val, 2),
@@ -188,13 +269,45 @@ def calcular_get(
         "treino_diario": round(treino_diario, 2),
         "subtotal_sem_eta": round(subtotal_sem_eta, 2),
         "eta": round(eta, 2),
+        "fator_calibracao": round(calib, 3),
         "get_total": round(get_total, 2),
+        "get_estimado_min": round(get_total * (1.0 - margem), 2),
+        "get_estimado_max": round(get_total * (1.0 + margem), 2),
     }
 
 
 # =========================================================
-# 3. CARDIO, MUSCULAÇÃO, TONELAGEM (RN02) E MÉDIA SEMANAL (RN04)
+# 3. CARDIO (RN03), MUSCULAÇÃO (RN02) E MÉDIA SEMANAL (RN04)
 # =========================================================
+
+def calcular_gasto_cardio_direto(
+    calorias_informadas_kcal: Numero,
+    peso_kg: Numero | None = None,
+    duracao_min: Numero | None = None,
+    inclui_repouso: bool = False,
+) -> dict[str, float | None]:
+    """
+    RN03 (Opção 1): Registra cardio por calorias diretas (painel da esteira/relógio).
+    Se inclui_repouso=True e peso_kg + duracao_min forem informados, desconta 1 MET basal
+    (3.5 * peso_kg / 200 * duracao_min), com piso de 0 kcal.
+    """
+    kcal = _to_float(calorias_informadas_kcal)
+    if kcal < 0:
+        raise ValueError("As calorias informadas não podem ser negativas.")
+
+    if inclui_repouso and peso_kg is not None and duracao_min is not None:
+        peso = _to_float(peso_kg)
+        tempo = _to_float(duracao_min)
+        if peso <= 0 or tempo <= 0:
+            raise ValueError("Peso e duração devem ser maiores que zero.")
+        repouso_sessao = (1.0 * 3.5 * peso / 200.0) * tempo
+        kcal = max(0.0, kcal - repouso_sessao)
+
+    return {
+        "met_calculado": None,
+        "calorias_gastas": round(kcal, 2),
+    }
+
 
 def calcular_gasto_cardio(
     peso_kg: Numero,
@@ -204,8 +317,9 @@ def calcular_gasto_cardio(
     intensidade: Numero,
 ) -> dict[str, float]:
     """
-    Calcula MET interpolado (escala 1–10) e calorias gastas no cardio:
-    kcal = (MET * 3.5 * peso_kg / 200) * duracao_min.
+    RN03 (Opção 2): Calcula MET interpolado (escala 1–10) e gasto líquido no cardio
+    descontando 1 MET referente ao repouso já contabilizado na TMB:
+    kcal = max(0, ((MET - 1) * 3.5 * peso_kg / 200) * duracao_min).
     """
     peso = _to_float(peso_kg)
     tempo = _to_float(duracao_min)
@@ -213,7 +327,7 @@ def calcular_gasto_cardio(
         raise ValueError("Peso e duração devem ser maiores que zero.")
 
     met_calc = interpolar_escala(met_min, met_max, intensidade)
-    kcal = (met_calc * 3.5 * peso / 200.0) * tempo
+    kcal = max(0.0, ((met_calc - 1.0) * 3.5 * peso / 200.0) * tempo)
     return {
         "met_calculado": round(met_calc, 2),
         "calorias_gastas": round(kcal, 2),
@@ -226,7 +340,7 @@ def calcular_gasto_exercicio_musculacao(
     kcal_por_serie_max: Numero,
     intensidade: Numero,
 ) -> float:
-    """Estima as calorias de um exercício com base em séries e intensidade (1–10)."""
+    """[Legado] Estima calorias por séries e intensidade; mantido para compatibilidade da UI antiga."""
     if series <= 0:
         raise ValueError("O número de séries deve ser maior que zero.")
     kcal_serie = interpolar_escala(kcal_por_serie_min, kcal_por_serie_max, intensidade)
@@ -241,8 +355,9 @@ def calcular_gasto_sessao_musculacao_met(
     intensidade: Numero,
 ) -> dict[str, float]:
     """
-    Estima o gasto da sessão de musculação via MET interpolado (escala 1–10).
-    Fórmula da regra: G_musc = MET * peso_kg * (duracao_min / 60).
+    RN02: Estima o gasto líquido da sessão de musculação via MET interpolado (escala 1–10),
+    descontando 1 MET referente ao repouso já contabilizado na TMB:
+    G_musc = max(0, ((MET - 1) * 3.5 * peso_kg / 200) * duracao_min).
     """
     peso = _to_float(peso_kg)
     tempo = _to_float(duracao_min)
@@ -250,7 +365,7 @@ def calcular_gasto_sessao_musculacao_met(
         raise ValueError("Peso e duração devem ser maiores que zero.")
 
     met_calc = interpolar_escala(met_base_min, met_base_max, intensidade)
-    kcal = met_calc * peso * (tempo / 60.0)
+    kcal = max(0.0, ((met_calc - 1.0) * 3.5 * peso / 200.0) * tempo)
     return {
         "met_calculado": round(met_calc, 2),
         "calorias_gastas": round(kcal, 2),
@@ -436,18 +551,76 @@ def calcular_balanco_calorico(calorias_consumidas: Numero, get_diario: Numero) -
 
 
 # =========================================================
+# 5. CALIBRAÇÃO EMPÍRICA DO GET (RN13)
+# =========================================================
+
+def calcular_media_movel_peso(pesos: Sequence[Numero], janela: int = 7) -> list[float]:
+    """RN13: Calcula a média móvel de pesagens ordenadas da mais antiga para a mais recente."""
+    if janela <= 0:
+        raise ValueError("A janela da média móvel deve ser maior que zero.")
+    valores = [_to_float(p) for p in pesos]
+    if any(v <= 0 for v in valores):
+        raise ValueError("Todos os pesos devem ser maiores que zero.")
+    medias: list[float] = []
+    for idx in range(len(valores)):
+        inicio = max(0, idx - janela + 1)
+        trecho = valores[inicio : idx + 1]
+        medias.append(round(sum(trecho) / len(trecho), 2))
+    return medias
+
+
+def calcular_get_real_calibrado(
+    ingestao_media_diaria: Numero,
+    pesos_ordenados: Sequence[Numero],
+    dias_periodo: int,
+    get_teorico_atual: Numero | None = None,
+    janela_media_movel: int = 7,
+) -> dict[str, float | bool | None]:
+    """
+    RN13: Calcula o GET real observado com base na média móvel do peso:
+    GET_real = Ingestao_Media - ((DeltaP_media_movel * 7700) / dias_periodo).
+    Exige ao menos 14 dias de acompanhamento e 2 registros de peso.
+    """
+    ingestao = _to_float(ingestao_media_diaria)
+    if ingestao < 0:
+        raise ValueError("A ingestão média diária não pode ser negativa.")
+    if dias_periodo < 14 or len(pesos_ordenados) < 2:
+        return {
+            "calibrado": False,
+            "get_real": None,
+            "fator_calibracao": 1.0,
+            "delta_peso_media_movel": None,
+        }
+
+    medias = calcular_media_movel_peso(pesos_ordenados, janela=janela_media_movel)
+    delta_peso = medias[-1] - medias[0]
+    get_real = max(500.0, ingestao - ((delta_peso * 7700.0) / float(dias_periodo)))
+
+    fator = 1.0
+    if get_teorico_atual is not None and _to_float(get_teorico_atual) > 0:
+        fator = max(0.70, min(1.30, get_real / _to_float(get_teorico_atual)))
+
+    return {
+        "calibrado": True,
+        "get_real": round(get_real, 2),
+        "fator_calibracao": round(fator, 3),
+        "delta_peso_media_movel": round(delta_peso, 2),
+    }
+
+
+# =========================================================
 # TESTE RÁPIDO NO TERMINAL
 # =========================================================
 if __name__ == "__main__":
-    tmb_k, form_k = calcular_tmb(80, 178, 30, "M", percentual_gordura=18)
-    tmb_m, form_m = calcular_tmb(80, 178, 30, "M")
+    tmb_k, form_k = calcular_tmb(80, 178, 30, "M", percentual_gordura=18, metodo_composicao="DEXA")
+    tmb_m, form_m = calcular_tmb(80, 178, 30, "M", percentual_gordura=18, metodo_composicao="Bioimpedância")
     print(f"TMB ({form_k}): {tmb_k} kcal | TMB ({form_m}): {tmb_m} kcal")
 
-    # Musculação (MET * peso * tempo/60) vs Cardio (ACSM)
-    musc = calcular_gasto_sessao_musculacao_met(80, 60, Decimal("3.50"), Decimal("6.50"), intensidade=10)
-    cardio = calcular_gasto_cardio(80, 45, Decimal("4.50"), Decimal("10.00"), intensidade=7)
-    print(f"Musculação 60 min (int 10): {musc}")
-    print(f"Natação 45 min (int 7): {cardio}")
+    musc = calcular_gasto_sessao_musculacao_met(80, 60, Decimal("3.50"), Decimal("6.00"), intensidade=8)
+    cardio = calcular_gasto_cardio(80, 30, Decimal("4.00"), Decimal("10.00"), intensidade=7)
+    cardio_dir = calcular_gasto_cardio_direto(250, peso_kg=80, duracao_min=30, inclui_repouso=True)
+    print(f"Musculação 60 min (int 8): {musc}")
+    print(f"Cardio 30 min (int 7): {cardio} | Cardio direto c/ desconto repouso: {cardio_dir}")
 
     # Idade metabólica com limites [18, idade_cronologica + 20]
     ref_m = [

@@ -1,87 +1,136 @@
-# Roteiro de Testes de Validação (QA)
+# Roteiro de Validação
 
-Este documento define os cenários de teste para validar as fórmulas matemáticas, a escala numérica de intensidade ($1$ a $10$), o módulo de dieta, o semáforo de saúde e o tratamento de erros antes de gerar o executável.
+Este roteiro acompanha os testes automatizados e os testes manuais necessários para validar o aplicativo.
 
----
+## 1. Preparação
 
-## 1. Testes do Motor Energético (`core/calculos.py`)
+1. Criar e ativar o ambiente virtual.
+2. Instalar `requirements.txt`.
+3. Criar `calorias_db`.
+4. Configurar `.env`.
+5. Executar `python database\init_db.py`.
+6. Executar:
 
-### CT01 — TMB com Composição Corporal (Katch-McArdle)
-* **Objetivo:** Validar prioridade da fórmula de Katch-McArdle quando $\%\text{GC}$ é informado.
-* **Entrada:** Peso = $80\text{ kg}$, $\%\text{GC} = 20\%$.
-* **Cálculo Esperado:**
-  * $\text{MLG} = 80 \times (1 - 0,20) = 64\text{ kg}$
-  * $\text{TMB} = 370 + (21,6 \times 64) = 1.752,4\text{ kcal}$
-* **Critério de Aprovação:** Retorno igual a $1.752,4\text{ kcal}$ ($\pm 1\text{ kcal}$).
+```powershell
+python -m unittest discover -s tests -v
+```
 
-### CT02 — TMB sem Composição Corporal (Mifflin-St Jeor)
-* **Objetivo:** Validar o fallback quando $\%\text{GC}$ está vazio.
-* **Entrada:** Masculino, Peso = $80\text{ kg}$, Altura = $175\text{ cm}$, Idade = $30\text{ anos}$, $\%\text{GC} = \text{Vazio}$.
-* **Cálculo Esperado:** $\text{TMB} = (10 \times 80) + (6,25 \times 175) - (5 \times 30) + 5 = 1.748,75\text{ kcal}$.
-* **Critério de Aprovação:** Retorno igual a $1.748,75\text{ kcal}$.
+## 2. Testes automatizados
 
-### CT03 — Gasto na Musculação com Intensidade Numérica ($1$ a $10$)
-* **Objetivo:** Validar a interpolação de intensidade por categoria de musculação.
-* **Entrada:** Categoria = Multiarticular, Peso = $80\text{ kg}$, Tempo = $60\text{ min}$, Intensidade $I = 8$.
-* **Cálculo Esperado:**
-  * $\text{MET}_{\text{musc}} = 3,5 + \left(\frac{8 - 1}{9}\right) \times (6,5 - 3,5) = 5,8333\text{ METs}$
-  * $G_{\text{musc}} = 5,8333 \times 80 \times (60 / 60) = 466,67\text{ kcal}$
-* **Critério de Aprovação:** Retorno igual a $466,67\text{ kcal}$.
-* **Caso adicional:** Categoria Isolador (`MET_min = 2,8`, `MET_max = 5,0`) deve retornar aproximadamente $360,89\text{ kcal}$ na mesma entrada.
+### Cálculos
 
-### CT04 — Gasto no Cardio com Intensidade Numérica ($1$ a $10$)
-* **Objetivo:** Validar a interpolação linear de MET por modalidade.
-* **Entrada:** Peso = $80\text{ kg}$, Modalidade = Bicicleta ($\text{MET}_{\text{min}} = 4,0$, $\text{MET}_{\text{max}} = 10,0$), Tempo = $30\text{ min}$, Intensidade $I = 7$.
-* **Cálculo Esperado:**
-  * $\text{MET}_{\text{cardio}} = 4,0 + \left(\frac{7 - 1}{9}\right) \times (10,0 - 4,0) = 4,0 + 4,0 = 8,0\text{ METs}$
-  * $G_{\text{cardio}} = \frac{8,0 \times 3,5 \times 80}{200} \times 30 = 336\text{ kcal}$
-* **Critério de Aprovação:** Retorno igual a $336\text{ kcal}$.
+| Caso | Entrada/resposta esperada |
+| --- | --- |
+| TMB Katch-McArdle | Peso 80 kg, gordura 20% → 1.752,4 kcal; fórmula `Katch-McArdle` |
+| TMB Mifflin | Homem, 80 kg, 175 cm, 30 anos → 1.748,75 kcal |
+| Massa magra direta | Massa magra 64 kg → 1.752,4 kcal |
+| Musculação | 80 kg, 60 min, MET 3,5–6,5, intensidade 8 → 406 kcal |
+| Cardio | 80 kg, 30 min, MET 4–10, intensidade 7 → 294 kcal |
+| Cardio direto com repouso | 336 kcal, 80 kg, 30 min → 294 kcal |
+| Macros | 40 g proteína, 60 g carboidrato, 15 g gordura → 535 kcal |
+| Balanço | Consumo 2.190 vs GET 2.200 → Déficit |
+| Intensidade inválida | 7,5 deve gerar `ValueError` |
 
----
+### Previsão
 
-## 2. Testes de Dieta e Balanço Real (`core/calculos.py`)
+| Caso | Resultado esperado |
+| --- | --- |
+| Meta saudável | 80 → 76 kg em 56 dias, GET 2.500, TMB 1.750 → `Saudavel` |
+| Meta de risco | 80 → 70 kg em 30 dias → `Risco` e data segura |
+| Simulação de treino extra | `delta_get_diario > 0` e impacto de dieta positivo |
+| Curva dinâmica | 3.650 pontos, perda desacelera e saldo final próximo de zero |
+| Consumo-alvo dinâmico | Resultado dinâmico menor que o estático |
+| Adaptação metabólica | Peso final maior que 70 kg e menor que 80 kg |
 
-### CT05 — Soma de Refeições e Cálculo via Macronutrientes
-* **Objetivo:** Validar a soma diária de calorias e o cálculo automático por macros.
-* **Entrada:**
-  * Refeição 1 (direta): $450\text{ kcal}$
-  * Refeição 2 (por macros): $40\text{ g}$ Proteína, $60\text{ g}$ Carboidrato, $15\text{ g}$ Gordura.
-* **Cálculo Esperado:**
-  * Refeição 2 = $(40 \times 4) + (60 \times 4) + (15 \times 9) = 535\text{ kcal}$
-  * $C_{\text{dieta}} = 450 + 535 = 985\text{ kcal}$
-* **Critério de Aprovação:** Total diário exibido = $985\text{ kcal}$.
+### Diagnóstico
 
-### CT06 — Balanço Energético Real
-* **Objetivo:** Validar o saldo diário em relação ao GET.
-* **Entrada:** $\text{GET} = 2.500\text{ kcal}$, $C_{\text{dieta}} = 2.000\text{ kcal}$.
-* **Cálculo Esperado:** $\text{Saldo}_{\text{real}} = -500\text{ kcal}$ (**Déficit Calórico**).
-* **Critério de Aprovação:** Exibe $-500\text{ kcal}$ e status de Déficit.
+| Caso | Resultado esperado |
+| --- | --- |
+| Distribuição | GET 2.750 kcal com TMB 1.800, NEAT 0,20, musculação 250 e cardio 90 |
+| Calibração | Fator 1,10 produz GET 3.025 e soma dos componentes igual ao total |
+| Baixa intensidade | Intensidade 4 gera alerta de musculação |
+| Excesso de 7 dias | Média de 2.500 kcal por 7 dias gera alerta de aderência |
 
----
+### Schema
 
-## 3. Testes de Previsão, Semáforo e Simulador (`core/previsao.py`)
+- NEAT aceita multiplicadores de 0,05 a 0,50.
+- MET de caminhada e corrida estão presentes.
+- Musculação possui chave única por usuário/dia.
+- Cardio permite calorias diretas ou duração/intensidade.
+- Seeds usam `ON CONFLICT DO UPDATE`.
 
-### CT07 — Meta Saudável (Semáforo Verde)
-* **Entrada:** Peso Atual = $80\text{ kg}$, Peso Alvo = $76\text{ kg}$, Prazo = $56\text{ dias}$, $\text{GET} = 2.500\text{ kcal}$, $\text{TMB} = 1.750\text{ kcal}$.
-* **Cálculo Esperado:** $\Delta C_{\text{dia}} = -550\text{ kcal/dia}$; $\text{Consumo Alvo} = 1.950\text{ kcal}$ ($\ge \text{TMB}$).
-* **Critério de Aprovação:** Semáforo retorna **VERDE (Saudável)**.
+## 3. Validação manual da interface
 
-### CT08 — Meta de Risco (Semáforo Vermelho + Sugestão de Data)
-* **Entrada:** Peso Atual = $80\text{ kg}$, Peso Alvo = $70\text{ kg}$, Prazo = $30\text{ dias}$, $\text{GET} = 2.400\text{ kcal}$, Masculino.
-* **Cálculo Esperado:** Déficit $> 1.000\text{ kcal/dia}$ e Consumo Alvo negativo.
-* **Critério de Aprovação:** Semáforo retorna **VERMELHO (Risco)** e fornece `data_alvo_segura` baseada em perda máxima de $1\%$ do peso por semana.
+### Avaliação
 
-### CT09 — Simulador de Intensidade e +1 Dia de Treino
-* **Objetivo:** Validar que a simulação recalcula o prazo sem alterar o PostgreSQL.
-* **Entrada:** Alterar slider de intensidade de $5$ para $8$ e adicionar $+1$ dia de treino.
-* **Critério de Aprovação:** Gasto semanal aumenta, prazo diminui e dados salvos no banco permanecem inalterados.
+- Criar um usuário novo e confirmar que ele aparece no seletor do cabeçalho.
+- Selecionar o usuário e verificar o preenchimento automático.
+- Salvar peso, altura, sexo, data de nascimento e composição.
+- Testar idade menor que 18 anos e gestante/lactante.
+- Testar peso-alvo com IMC abaixo de 18,5.
 
----
+### Treinos
 
-## 4. Testes de Limite e Entradas Inválidas (Edge Cases)
+- Salvar musculação em um dia.
+- Salvar novamente no mesmo dia e confirmar atualização, sem duplicação.
+- Salvar dois cardios no mesmo dia.
+- Testar cardio por duração/intensidade.
+- Testar cardio por calorias diretas.
+- Testar intensidade 0, 11, 7,5 e texto; o sistema deve rejeitar.
+- Testar duração ou peso menor/igual a zero.
 
-### CT10 — Validação de Limites na Interface
-* **Intensidade fora do intervalo:** Inserir $I = 0$, $I = 11$, $I = 7{,}5$ ou texto $\rightarrow$ Sistema deve bloquear e exigir valor inteiro entre $1$ e $10$.
-* **Peso ou Tempo $\le 0$:** Deve exibir alerta amigável e impedir o salvamento.
-* **Data Alvo $\le$ Data Atual:** Deve impedir divisão por zero ($D \le 0$) e solicitar data futura.
-* **Diagnóstico de Baixa Intensidade:** Registrar treinos com intensidade média $\le 4$ $\rightarrow$ Dashboard deve disparar o alerta de "Baixa intensidade no treino".
+### Dieta
+
+- Salvar uma refeição por calorias diretas.
+- Salvar uma refeição por macros e confirmar 4/4/9.
+- Confirmar soma diária e remoção de refeição.
+- Verificar os tipos: Café da manhã, Almoço, Lanche, Jantar e Ceia.
+
+### Dashboard
+
+- Confirmar os componentes TMB, NEAT, musculação, cardio e ETA.
+- Confirmar o GET e a faixa estimada.
+- Confirmar consumo do dia, balanço e média de 7 dias.
+- Confirmar alertas de baixa intensidade, baixo cardio, consumo abaixo da TMB e aderência.
+
+### Simulador
+
+- Confirmar que todos os treinos registrados são incluídos.
+- Adicionar musculação e cardio extras.
+- Alterar o consumo da dieta.
+- Confirmar que o GET simulado aumenta com treino extra.
+- Confirmar que a curva é diária e recalcula TMB/NEAT/treino.
+- Confirmar que os registros do banco não são alterados.
+- Testar meta inatingível e verificar peso de equilíbrio.
+
+## 4. Validação do banco
+
+Executar duas vezes:
+
+```powershell
+python database\init_db.py
+```
+
+Confirmar que a segunda execução não duplica os seeds:
+
+- `ref_neat`: 4 registros;
+- `ref_cardio_met`: 7 registros;
+- `ref_musculacao`: 4 registros;
+- `ref_idade_metabolica`: 12 registros.
+
+Confirmar também:
+
+- Exclusão de usuário remove avaliações, dieta, treinos e metas;
+- Exclusão de nível NEAT deixa `neat_id` nulo;
+- `treinos_musculacao` não permite duplicar usuário/dia;
+- `treinos_cardio` permite múltiplos registros por dia;
+- Datas e dias da semana são validados pelo schema.
+
+## 5. Critérios de aceite
+
+- Todos os testes automatizados passam.
+- A aplicação abre com PostgreSQL configurado.
+- Não há erro ao alternar entre as cinco abas.
+- Os cálculos exibidos são coerentes com os testes.
+- O simulador não altera dados persistidos.
+- Não há credenciais reais no repositório.

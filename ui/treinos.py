@@ -1,90 +1,114 @@
-from datetime import date
+from __future__ import annotations
 
 import flet as ft
 
-from core.calculos import (
-    calcular_gasto_cardio,
-    calcular_gasto_exercicio_musculacao,
-    calcular_gasto_sessao_musculacao_met,
+from core.servico import (
+    DIAS_SEMANA,
+    calcular_treinos_registrados,
+    remover_treino_cardio_usuario,
+    remover_treino_musculacao_usuario,
+    salvar_treino_cardio_usuario,
+    salvar_treino_musculacao_usuario,
 )
 from database.queries import (
     listar_categorias_musculacao,
     listar_modalidades_cardio,
-    salvar_treino_cardio,
-    salvar_treino_musculacao,
 )
 from ui.common import (
     AppState,
     card,
     number_field,
     option,
-    parse_date,
+    page_header,
+    primary_button,
     require_usuario,
     safe_float,
     safe_int,
+    scroll_page,
+    secondary_button,
     show_message,
+    styled_table,
+    table_wrap,
 )
 
 
 def build_treinos(page: ft.Page, state: AppState) -> ft.Control:
     categorias: list[dict] = []
-    exercicios_ref: list[dict] = []
     modalidades: list[dict] = []
-    exercicios_sessao: list[dict] = []
 
-    data_musc = ft.TextField(label="Data (AAAA-MM-DD)", value=date.today().isoformat())
-    nome_treino = ft.TextField(label="Nome do treino")
-    duracao_musc = number_field("Duração", suffix="min")
+    dia_musc = ft.Dropdown(
+        label="Dia da semana",
+        options=[option(d) for d in DIAS_SEMANA],
+        value="Segunda",
+        width=170,
+    )
+    grupo_musc = ft.Dropdown(label="Grupo muscular", options=[], width=260)
+    duracao_musc = number_field("Duração", suffix="min", width=150)
     intensidade_musc = ft.Slider(
         min=1,
         max=10,
         divisions=9,
-        value=5,
+        value=7,
         label="{value}",
+        width=460,
     )
-    categoria = ft.Dropdown(label="Categoria", options=[], expand=True)
-    exercicio = ft.Dropdown(label="Exercício", options=[], expand=True)
-    series = number_field("Séries")
-    repeticoes = number_field("Repetições")
-    carga = number_field("Carga", suffix="kg")
-    exercicio_intensidade = ft.Slider(
-        min=1,
-        max=10,
-        divisions=9,
-        value=5,
-        label="{value}",
+    obs_musc = ft.TextField(label="Observações", border_radius=12)
+    resultado_musc = ft.Text(
+        "Escolha o dia, o grupo e salve (um treino por dia).",
+        size=13,
+        color=ft.Colors.ON_SURFACE_VARIANT,
     )
-    lista_exercicios = ft.Column([])
-    resultado_musc = ft.Text("Adicione exercícios à sessão.")
+    tabela_musc = styled_table(
+        ["Dia", "Grupo", "Min", "Int.", "Kcal", ""],
+        [],
+    )
 
-    data_cardio = ft.TextField(label="Data (AAAA-MM-DD)", value=date.today().isoformat())
-    modalidade = ft.Dropdown(label="Modalidade", options=[], expand=True)
-    duracao_cardio = number_field("Duração", suffix="min")
+    dia_cardio = ft.Dropdown(
+        label="Dia da semana",
+        options=[option(d) for d in DIAS_SEMANA],
+        value="Segunda",
+        width=170,
+    )
+    modalidade = ft.Dropdown(label="Modalidade", options=[], width=260)
+    diretas_check = ft.Checkbox(
+        label="Informar calorias diretas (painel/relógio)",
+        value=False,
+    )
+    duracao_cardio = number_field("Duração", suffix="min", width=150)
     intensidade_cardio = ft.Slider(
         min=1,
         max=10,
         divisions=9,
-        value=5,
+        value=7,
         label="{value}",
+        width=460,
     )
-    resultado_cardio = ft.Text("Selecione uma modalidade.")
+    calorias_cardio = number_field("Calorias diretas", suffix="kcal", width=190)
+    calorias_cardio.disabled = True
+    obs_cardio = ft.TextField(label="Observações", border_radius=12)
+    resultado_cardio = ft.Text(
+        "Selecione a modalidade e salve (vários cardios por dia).",
+        size=13,
+        color=ft.Colors.ON_SURFACE_VARIANT,
+    )
+    resumo_semana = ft.Text(
+        "Carregue a agenda semanal para ver o gasto dos treinos.",
+        size=13,
+        color=ft.Colors.ON_SURFACE_VARIANT,
+    )
+    tabela_cardio = styled_table(
+        ["Dia", "Modalidade", "Min", "Int.", "Kcal", ""],
+        [],
+    )
 
     def carregar_referencias() -> None:
         try:
             categorias.extend(listar_categorias_musculacao())
-            categoria.options = [
+            grupo_musc.options = [
                 option(str(item["id"]), item["categoria"]) for item in categorias
             ]
             if categorias:
-                categoria.value = str(categorias[0]["id"])
-
-            exercicios_ref.extend(listar_exercicios_musculacao())
-            exercicio.options = [
-                option(str(item["id"]), f"{item['nome']} ({item['regiao']})")
-                for item in exercicios_ref
-            ]
-            if exercicios_ref:
-                exercicio.value = str(exercicios_ref[0]["id"])
+                grupo_musc.value = str(categorias[0]["id"])
 
             modalidades.extend(listar_modalidades_cardio())
             modalidade.options = [
@@ -96,94 +120,126 @@ def build_treinos(page: ft.Page, state: AppState) -> ft.Control:
         except Exception as exc:
             show_message(page, f"Não foi possível carregar referências: {exc}", error=True)
 
-    def categoria_alterada(_: ft.ControlEvent) -> None:
-        if not categoria.value:
-            return
-        categoria_id = int(categoria.value)
-        filtrados = [
-            item for item in exercicios_ref if item["categoria"] == next(
-                (c["categoria"] for c in categorias if c["id"] == categoria_id),
-                "",
-            )
-        ]
-        exercicio.options = [
-            option(str(item["id"]), f"{item['nome']} ({item['regiao']})")
-            for item in filtrados
-        ]
-        exercicio.value = str(filtrados[0]["id"]) if filtrados else None
-        page.update()
-
-    def atualizar_lista_exercicios() -> None:
-        lista_exercicios.controls = [
-            ft.Text(
-                f"{item['nome_exercicio']} | {item['series']}x{item['repeticoes']} "
-                f"@ {item['carga_kg']} kg | {item['calorias_estimadas']} kcal"
-            )
-            for item in exercicios_sessao
-        ]
-        page.update()
-
-    def adicionar_exercicio() -> None:
+    def atualizar_agenda(
+        mostrar_erro: bool = True,
+        atualizar_ui: bool = True,
+    ) -> None:
         try:
-            if not categoria.value or not exercicio.value:
-                raise ValueError("Selecione categoria e exercício.")
-            categoria_id = int(categoria.value)
-            exercicio_id = int(exercicio.value)
-            cat = next(item for item in categorias if item["id"] == categoria_id)
-            ref = next(item for item in exercicios_ref if item["id"] == exercicio_id)
-            series_val = safe_int(series.value, "Séries")
-            reps_val = safe_int(repeticoes.value, "Repetições")
-            carga_val = safe_float(carga.value, "Carga")
-            intensidade_val = safe_int(exercicio_intensidade.value, "Intensidade")
-            kcal = calcular_gasto_exercicio_musculacao(
-                series_val,
-                cat["kcal_por_serie_min"],
-                cat["kcal_por_serie_max"],
-                intensidade_val,
+            usuario_id = require_usuario(state)
+            treinos = calcular_treinos_registrados(usuario_id)
+
+            linhas_musc = []
+            for item in treinos["detalhes_musculacao"]:
+                dia = item["dia_semana"]
+                linhas_musc.append(
+                    ft.DataRow(
+                        cells=[
+                            ft.DataCell(ft.Text(str(dia))),
+                            ft.DataCell(ft.Text(str(item["categoria"]))),
+                            ft.DataCell(ft.Text(str(item["duracao_min"]))),
+                            ft.DataCell(ft.Text(str(item["intensidade"]))),
+                            ft.DataCell(ft.Text(f"{item['calorias_calculadas']:.2f}")),
+                            ft.DataCell(
+                                ft.IconButton(
+                                    icon=ft.Icons.DELETE_OUTLINE,
+                                    icon_color=ft.Colors.ERROR,
+                                    tooltip="Remover treino do dia",
+                                    on_click=lambda _, d=dia: remover_musculacao(d),
+                                )
+                            ),
+                        ]
+                    )
+                )
+            tabela_musc.rows = linhas_musc
+
+            linhas_cardio = []
+            for item in treinos["detalhes_cardio"]:
+                duracao = item.get("duracao_min")
+                intensidade = item.get("intensidade")
+                linhas_cardio.append(
+                    ft.DataRow(
+                        cells=[
+                            ft.DataCell(ft.Text(str(item["dia_semana"]))),
+                            ft.DataCell(ft.Text(str(item["modalidade"]))),
+                            ft.DataCell(ft.Text(str(duracao) if duracao is not None else "-")),
+                            ft.DataCell(
+                                ft.Text(str(intensidade) if intensidade is not None else "direto")
+                            ),
+                            ft.DataCell(ft.Text(f"{item['calorias_calculadas']:.2f}")),
+                            ft.DataCell(
+                                ft.IconButton(
+                                    icon=ft.Icons.DELETE_OUTLINE,
+                                    icon_color=ft.Colors.ERROR,
+                                    tooltip="Remover cardio",
+                                    on_click=lambda _, tid=item["id"]: remover_cardio(tid),
+                                )
+                            ),
+                        ]
+                    )
+                )
+            tabela_cardio.rows = linhas_cardio
+
+            resumo_semana.value = (
+                f"Semana registrada — Musculação: {treinos['gasto_musculacao_semana']:.2f} kcal "
+                f"({treinos['gasto_musculacao_dia']:.2f} kcal/dia) | "
+                f"Cardio: {treinos['gasto_cardio_semana']:.2f} kcal "
+                f"({treinos['gasto_cardio_dia']:.2f} kcal/dia) | "
+                f"Média diária total: {treinos['gasto_treino_dia']:.2f} kcal/dia"
             )
-            exercicios_sessao.append(
-                {
-                    "exercicio_id": exercicio_id,
-                    "categoria_id": categoria_id,
-                    "nome_exercicio": ref["nome"],
-                    "series": series_val,
-                    "repeticoes": reps_val,
-                    "carga_kg": carga_val,
-                    "intensidade": intensidade_val,
-                    "calorias_estimadas": kcal,
-                }
-            )
-            atualizar_lista_exercicios()
-            resultado_musc.value = f"Exercícios adicionados: {len(exercicios_sessao)}"
-            page.update()
+            if atualizar_ui:
+                page.update()
+        except Exception as exc:
+            if mostrar_erro:
+                show_message(page, str(exc), error=True)
+
+    def remover_musculacao(dia: str) -> None:
+        try:
+            usuario_id = require_usuario(state)
+            remover_treino_musculacao_usuario(usuario_id, dia)
+            show_message(page, f"Treino de musculação de {dia} removido.")
+            atualizar_agenda()
         except Exception as exc:
             show_message(page, str(exc), error=True)
+
+    def remover_cardio(treino_id: int) -> None:
+        try:
+            remover_treino_cardio_usuario(int(treino_id))
+            show_message(page, "Cardio removido.")
+            atualizar_agenda()
+        except Exception as exc:
+            show_message(page, str(exc), error=True)
+
+    def alterar_modo_cardio(_: ft.ControlEvent | None = None) -> None:
+        diretas = bool(diretas_check.value)
+        calorias_cardio.disabled = not diretas
+        duracao_cardio.disabled = diretas
+        intensidade_cardio.disabled = diretas
+        page.update()
+
+    diretas_check.on_change = alterar_modo_cardio
 
     def salvar_musculacao() -> None:
         try:
             usuario_id = require_usuario(state)
-            if not exercicios_sessao:
-                raise ValueError("Adicione pelo menos um exercício.")
-            cat = next(item for item in categorias if item["id"] == int(categoria.value))
-            gasto = calcular_gasto_sessao_musculacao_met(
-                peso_kg=safe_float(state.peso_kg or 80, "Peso"),
-                duracao_min=safe_int(duracao_musc.value, "Duração"),
-                met_base_min=cat["met_base_min"],
-                met_base_max=cat["met_base_max"],
-                intensidade=safe_int(intensidade_musc.value, "Intensidade"),
-            )
-            salvar_treino_musculacao(
+            if not grupo_musc.value:
+                raise ValueError("Selecione o grupo muscular.")
+            duracao = safe_int(duracao_musc.value, "Duração")
+            intensidade = safe_int(intensidade_musc.value, "Intensidade")
+            resultado = salvar_treino_musculacao_usuario(
                 usuario_id=usuario_id,
-                nome_treino=nome_treino.value.strip(),
-                duracao_min=safe_int(duracao_musc.value, "Duração"),
-                intensidade=safe_int(intensidade_musc.value, "Intensidade"),
-                calorias_gastas=gasto["calorias_gastas"],
-                exercicios=exercicios_sessao,
-                data_treino=parse_date(data_musc.value, "Data"),
+                dia_semana=dia_musc.value,
+                musculacao_id=int(grupo_musc.value),
+                duracao_min=duracao,
+                intensidade=intensidade,
+                observacoes=(obs_musc.value or "").strip(),
             )
+            resultado_musc.value = (
+                f"Salvo em {resultado['dia_semana']}: {resultado['calorias_gastas']:.2f} kcal "
+                f"(MET {resultado['met_calculado']:.2f})."
+            )
+            obs_musc.value = ""
             show_message(page, "Treino de musculação salvo.")
-            exercicios_sessao.clear()
-            atualizar_lista_exercicios()
+            atualizar_agenda()
         except Exception as exc:
             show_message(page, str(exc), error=True)
 
@@ -191,80 +247,126 @@ def build_treinos(page: ft.Page, state: AppState) -> ft.Control:
         try:
             usuario_id = require_usuario(state)
             if not modalidade.value:
-                raise ValueError("Selecione uma modalidade.")
-            item = next(m for m in modalidades if m["id"] == int(modalidade.value))
-            gasto = calcular_gasto_cardio(
-                peso_kg=safe_float(state.peso_kg or 80, "Peso"),
-                duracao_min=safe_int(duracao_cardio.value, "Duração"),
-                met_min=item["met_min"],
-                met_max=item["met_max"],
-                intensidade=safe_int(intensidade_cardio.value, "Intensidade"),
-            )
-            salvar_treino_cardio(
-                usuario_id=usuario_id,
-                cardio_met_id=item["id"],
-                duracao_min=safe_int(duracao_cardio.value, "Duração"),
-                intensidade=safe_int(intensidade_cardio.value, "Intensidade"),
-                met_calculado=gasto["met_calculado"],
-                calorias_gastas=gasto["calorias_gastas"],
-                data_treino=parse_date(data_cardio.value, "Data"),
-            )
-            resultado_cardio.value = (
-                f"MET: {gasto['met_calculado']:.2f} | "
-                f"Gasto: {gasto['calorias_gastas']:.2f} kcal"
-            )
-            show_message(page, "Treino de cardio salvo.")
+                raise ValueError("Selecione a modalidade.")
+            if bool(diretas_check.value):
+                calorias = safe_float(calorias_cardio.value, "Calorias diretas")
+                duracao = (
+                    safe_int(duracao_cardio.value, "Duração")
+                    if (duracao_cardio.value or "").strip()
+                    else None
+                )
+                resultado = salvar_treino_cardio_usuario(
+                    usuario_id=usuario_id,
+                    dia_semana=dia_cardio.value,
+                    cardio_met_id=int(modalidade.value),
+                    duracao_min=duracao,
+                    calorias_diretas=calorias,
+                    observacoes=(obs_cardio.value or "").strip(),
+                )
+                detalhe = f"{resultado['calorias_gastas']:.2f} kcal (informadas)"
+            else:
+                duracao = safe_int(duracao_cardio.value, "Duração")
+                intensidade = safe_int(intensidade_cardio.value, "Intensidade")
+                resultado = salvar_treino_cardio_usuario(
+                    usuario_id=usuario_id,
+                    dia_semana=dia_cardio.value,
+                    cardio_met_id=int(modalidade.value),
+                    duracao_min=duracao,
+                    intensidade=intensidade,
+                    observacoes=(obs_cardio.value or "").strip(),
+                )
+                detalhe = (
+                    f"MET {resultado['met_calculado']:.2f} | "
+                    f"{resultado['calorias_gastas']:.2f} kcal"
+                )
+            resultado_cardio.value = f"Salvo em {resultado['dia_semana']}: {detalhe}."
+            obs_cardio.value = ""
+            show_message(page, "Cardio salvo.")
+            atualizar_agenda()
         except Exception as exc:
             show_message(page, str(exc), error=True)
 
-    categoria.on_change = categoria_alterada
     carregar_referencias()
+    if state.usuario_id is not None:
+        atualizar_agenda(mostrar_erro=False, atualizar_ui=False)
 
-    return ft.Column(
+    return scroll_page(
         [
-            ft.Text("Treinos", size=28, weight=ft.FontWeight.BOLD),
+            page_header(
+                "Treinos",
+                "Musculação: um registro por dia da semana. Cardio: várias sessões por dia.",
+            ),
+            ft.Row(
+                [
+                    secondary_button(
+                        "Atualizar agenda semanal",
+                        atualizar_agenda,
+                        ft.Icons.REFRESH,
+                    ),
+                    resumo_semana,
+                ],
+                wrap=True,
+                spacing=12,
+                run_spacing=8,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            ),
             card(
-                "Musculação",
+                "Musculação (um registro por dia da semana)",
                 ft.Column(
                     [
-                        ft.Row([data_musc, nome_treino, duracao_musc], wrap=True),
-                        ft.Text("Intensidade da sessão"),
+                        ft.Row([dia_musc, grupo_musc, duracao_musc], wrap=True, spacing=10, run_spacing=10),
+                        ft.Text(
+                            "Intensidade da sessão (1 a 10)",
+                            size=13,
+                            color=ft.Colors.ON_SURFACE_VARIANT,
+                        ),
                         intensidade_musc,
-                        ft.Row([categoria, exercicio], wrap=True),
-                        ft.Row([series, repeticoes, carga], wrap=True),
-                        ft.Text("Intensidade do exercício"),
-                        exercicio_intensidade,
-                        ft.Button(
-                            "Adicionar exercício",
-                            on_click=lambda _: adicionar_exercicio(),
+                        obs_musc,
+                        ft.Row(
+                            [
+                                primary_button(
+                                    "Salvar musculação",
+                                    salvar_musculacao,
+                                    ft.Icons.FITNESS_CENTER,
+                                )
+                            ],
+                            wrap=True,
                         ),
-                        lista_exercicios,
                         resultado_musc,
-                        ft.Button(
-                            "Salvar sessão",
-                            on_click=lambda _: salvar_musculacao(),
-                        ),
+                        table_wrap(tabela_musc),
                     ],
-                    spacing=10,
+                    spacing=12,
                 ),
             ),
             card(
-                "Cardio",
+                "Cardio (vários registros por dia da semana)",
                 ft.Column(
                     [
-                        ft.Row([data_cardio, modalidade, duracao_cardio], wrap=True),
-                        ft.Text("Intensidade"),
+                        ft.Row([dia_cardio, modalidade], wrap=True, spacing=10, run_spacing=10),
+                        diretas_check,
+                        ft.Row([duracao_cardio, calorias_cardio], wrap=True, spacing=10, run_spacing=10),
+                        ft.Text(
+                            "Intensidade (1 a 10) — usada quando não há calorias diretas",
+                            size=13,
+                            color=ft.Colors.ON_SURFACE_VARIANT,
+                        ),
                         intensidade_cardio,
-                        ft.Button(
-                            "Salvar cardio",
-                            on_click=lambda _: salvar_cardio(),
+                        obs_cardio,
+                        ft.Row(
+                            [
+                                primary_button(
+                                    "Salvar cardio",
+                                    salvar_cardio,
+                                    ft.Icons.DIRECTIONS_RUN,
+                                )
+                            ],
+                            wrap=True,
                         ),
                         resultado_cardio,
+                        table_wrap(tabela_cardio),
                     ],
-                    spacing=10,
+                    spacing=12,
                 ),
             ),
         ],
-        spacing=16,
-        scroll=ft.ScrollMode.ADAPTIVE,
     )

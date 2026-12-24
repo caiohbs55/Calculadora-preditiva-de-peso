@@ -12,7 +12,7 @@ from core.calculos import (
 # =========================================================
 
 # RN12 - Limiares de atividade
-NEAT_FATOR_BAIXO = 0.20
+NEAT_FATOR_BAIXO = 0.10
 CARDIO_PCT_MINIMO_GET = 5.0
 MINUTOS_CARDIO_SEMANA_MINIMO = 150.0
 SESSOES_MUSCULACAO_SEMANA_MINIMO = 3
@@ -38,28 +38,36 @@ def calcular_distribuicao_get(
     neat_fator: Numero,
     gasto_musculacao_dia: Numero = 0,
     gasto_cardio_dia: Numero = 0,
+    fator_calibracao_get: Numero = 1.0,
+    margem_faixa_pct: Numero = 7.5,
 ) -> dict:
     """
     RN11: Decompõe o GET total em valores absolutos (kcal) e percentuais (%).
     Retorna também a lista 'componentes' pronta para alimentar gráficos no Flet.
+    O fator de calibração empírica (RN13) ajusta o total e os componentes proporcionalmente.
     """
     tmb_val = _to_float(tmb)
     fator = _to_float(neat_fator)
     musc = _to_float(gasto_musculacao_dia)
     cardio = _to_float(gasto_cardio_dia)
+    calib = _to_float(fator_calibracao_get)
+    margem = _to_float(margem_faixa_pct) / 100.0
 
     if tmb_val <= 0:
         raise ValueError("A TMB deve ser maior que zero.")
-    if not (0.20 <= fator <= 0.50):
-        raise ValueError("O fator de NEAT deve estar entre 0.20 e 0.50.")
+    if not (0.05 <= fator <= 0.50):
+        raise ValueError("O fator de NEAT deve estar entre 0.05 e 0.50.")
     if musc < 0 or cardio < 0:
         raise ValueError("Os gastos de treino não podem ser negativos.")
+    if calib <= 0:
+        raise ValueError("O fator de calibração deve ser maior que zero.")
 
     neat_extra = tmb_val * fator
     treino_diario = musc + cardio
     subtotal_sem_eta = tmb_val + neat_extra + treino_diario
     eta = subtotal_sem_eta * 0.10
-    total = subtotal_sem_eta + eta
+    total_sem_calibracao = subtotal_sem_eta * 1.10
+    total = total_sem_calibracao * calib
 
     get = {
         "tmb": round(tmb_val, 2),
@@ -70,21 +78,35 @@ def calcular_distribuicao_get(
         "treino_diario": round(treino_diario, 2),
         "subtotal_sem_eta": round(subtotal_sem_eta, 2),
         "eta": round(eta, 2),
+        "get_total_sem_calibracao": round(total_sem_calibracao, 2),
         "get_total": round(total, 2),
+        "fator_calibracao": round(calib, 3),
+        "get_estimado_min": round(total * (1.0 - margem), 2),
+        "get_estimado_max": round(total * (1.0 + margem), 2),
     }
 
     def _pct(valor: float) -> float:
-        return round((valor / total) * 100.0, 2) if total > 0 else 0.0
+        base = total_sem_calibracao if total_sem_calibracao > 0 else 1.0
+        return round((valor / base) * 100.0, 2)
 
-    tmb_pct = _pct(get["tmb"])
-    neat_pct = _pct(get["neat_extra"])
-    musc_pct = _pct(get["gasto_musculacao"])
-    cardio_pct = _pct(get["gasto_cardio"])
-    treino_pct = _pct(get["treino_diario"])
-    eta_pct = _pct(get["eta"])
+    # Os componentes exibidos já incluem o fator de calibração (RN13) para que
+    # a soma TMB + NEAT + Musculação + Cardio + ETA seja igual ao GET total.
+    tmb_ajustado = tmb_val * calib
+    neat_ajustado = neat_extra * calib
+    musc_ajustado = musc * calib
+    cardio_ajustado = cardio * calib
+    eta_ajustado = eta * calib
+
+    tmb_pct = _pct(tmb_val)
+    neat_pct = _pct(neat_extra)
+    musc_pct = _pct(musc)
+    cardio_pct = _pct(cardio)
+    treino_pct = _pct(treino_diario)
+    eta_pct = _pct(eta)
 
     return {
         **get,
+        "tmb_pos_calibracao": round(tmb_ajustado, 2),
         "tmb_pct": tmb_pct,
         "neat_pct": neat_pct,
         "musculacao_pct": musc_pct,
@@ -92,11 +114,11 @@ def calcular_distribuicao_get(
         "treino_total_pct": treino_pct,
         "eta_pct": eta_pct,
         "componentes": [
-            {"chave": "tmb", "nome": "TMB (Basal)", "kcal": get["tmb"], "percentual": tmb_pct},
-            {"chave": "neat", "nome": "NEAT", "kcal": get["neat_extra"], "percentual": neat_pct},
-            {"chave": "musculacao", "nome": "Musculação", "kcal": get["gasto_musculacao"], "percentual": musc_pct},
-            {"chave": "cardio", "nome": "Cardio", "kcal": get["gasto_cardio"], "percentual": cardio_pct},
-            {"chave": "eta", "nome": "ETA (10%)", "kcal": get["eta"], "percentual": eta_pct},
+            {"chave": "tmb", "nome": "TMB (Basal)", "kcal": round(tmb_ajustado, 2), "percentual": tmb_pct},
+            {"chave": "neat", "nome": "NEAT", "kcal": round(neat_ajustado, 2), "percentual": neat_pct},
+            {"chave": "musculacao", "nome": "Musculação", "kcal": round(musc_ajustado, 2), "percentual": musc_pct},
+            {"chave": "cardio", "nome": "Cardio", "kcal": round(cardio_ajustado, 2), "percentual": cardio_pct},
+            {"chave": "eta", "nome": "ETA (10%)", "kcal": round(eta_ajustado, 2), "percentual": eta_pct},
         ],
     }
 

@@ -13,17 +13,24 @@ from database.queries import (
 from ui.common import (
     AppState,
     card,
+    date_field,
+    formatar_data,
     number_field,
     option,
+    page_header,
     parse_date,
+    primary_button,
     require_usuario,
     safe_float,
+    scroll_page,
     show_message,
+    styled_table,
+    table_wrap,
 )
 
 
 def build_dieta(page: ft.Page, state: AppState) -> ft.Control:
-    data = ft.TextField(label="Data (AAAA-MM-DD)", value=date.today().isoformat())
+    data = date_field("Data", value=date.today(), width=190)
     tipo = ft.Dropdown(
         label="Tipo de refeição",
         options=[
@@ -34,23 +41,29 @@ def build_dieta(page: ft.Page, state: AppState) -> ft.Control:
             option("Ceia"),
         ],
         value="Café da manhã",
+        width=200,
     )
-    descricao = ft.TextField(label="Descrição")
-    calorias = number_field("Calorias diretas", suffix="kcal")
-    proteinas = number_field("Proteínas", suffix="g")
-    carboidratos = number_field("Carboidratos", suffix="g")
-    gorduras = number_field("Gorduras", suffix="g")
-    resultado = ft.Text("Nenhuma refeição carregada.")
-    tabela = ft.DataTable(
-        columns=[
-            ft.DataColumn(ft.Text("Refeição")),
-            ft.DataColumn(ft.Text("Descrição")),
-            ft.DataColumn(ft.Text("Kcal")),
-        ],
-        rows=[],
+    descricao = ft.TextField(label="Descrição", border_radius=12)
+    calorias = number_field("Calorias diretas", suffix="kcal", width=160)
+    proteinas = number_field("Proteínas", suffix="g", width=150)
+    carboidratos = number_field("Carboidratos", suffix="g", width=150)
+    gorduras = number_field("Gorduras", suffix="g", width=150)
+    resultado = ft.Text(
+        "Nenhuma refeição carregada.",
+        size=13,
+        color=ft.Colors.ON_SURFACE_VARIANT,
     )
+    data_resumo = ft.Text(
+        formatar_data(date.today()),
+        size=12,
+        color=ft.Colors.ON_SURFACE_VARIANT,
+    )
+    tabela = styled_table(["Refeição", "Descrição", "Kcal"], [])
 
-    def atualizar_resumo() -> None:
+    def atualizar_resumo(
+        mostrar_erro: bool = True,
+        atualizar_ui: bool = True,
+    ) -> None:
         try:
             usuario_id = require_usuario(state)
             data_registro = parse_date(data.value, "Data")
@@ -60,21 +73,24 @@ def build_dieta(page: ft.Page, state: AppState) -> ft.Control:
                 ft.DataRow(
                     cells=[
                         ft.DataCell(ft.Text(str(item["tipo_refeicao"]))),
-                        ft.DataCell(ft.Text(str(item["descricao"]))),
+                        ft.DataCell(ft.Text(str(item["descricao"] or "-"))),
                         ft.DataCell(ft.Text(f"{float(item['calorias_kcal']):.2f}")),
                     ]
                 )
                 for item in refeicoes
             ]
+            data_resumo.value = formatar_data(data_registro)
             resultado.value = (
                 f"Total: {totais['total_calorias']:.2f} kcal | "
                 f"Proteínas: {totais['total_proteinas']:.2f} g | "
                 f"Carboidratos: {totais['total_carboidratos']:.2f} g | "
                 f"Gorduras: {totais['total_gorduras']:.2f} g"
             )
-            page.update()
+            if atualizar_ui:
+                page.update()
         except Exception as exc:
-            show_message(page, str(exc), error=True)
+            if mostrar_erro:
+                show_message(page, str(exc), error=True)
 
     def salvar() -> None:
         try:
@@ -105,39 +121,67 @@ def build_dieta(page: ft.Page, state: AppState) -> ft.Control:
         except Exception as exc:
             show_message(page, str(exc), error=True)
 
-    return ft.Column(
+    if state.usuario_id is not None:
+        atualizar_resumo(mostrar_erro=False, atualizar_ui=False)
+
+    return scroll_page(
         [
-            ft.Text("Dieta", size=28, weight=ft.FontWeight.BOLD),
+            page_header(
+                "Dieta",
+                "Registre as refeições do dia por calorias diretas ou por macronutrientes.",
+            ),
             card(
                 "Nova refeição",
                 ft.Column(
                     [
-                        ft.Row([data, tipo], wrap=True),
+                        ft.Row([data, tipo], wrap=True, spacing=10, run_spacing=10),
                         descricao,
-                        ft.Row([calorias, proteinas, carboidratos, gorduras], wrap=True),
-                        ft.Text(
-                            "Se as calorias diretas forem vazias, o sistema calcula por 4/4/9."
+                        ft.Row(
+                            [calorias, proteinas, carboidratos, gorduras],
+                            wrap=True,
+                            spacing=10,
+                            run_spacing=10,
                         ),
-                        ft.Button("Salvar refeição", on_click=lambda _: salvar()),
+                        ft.Text(
+                            "Se as calorias diretas forem vazias, o sistema calcula por 4/4/9.",
+                            size=12,
+                            color=ft.Colors.ON_SURFACE_VARIANT,
+                        ),
+                        ft.Row(
+                            [
+                                primary_button(
+                                    "Salvar refeição",
+                                    salvar,
+                                    ft.Icons.RESTAURANT_MENU,
+                                )
+                            ],
+                            wrap=True,
+                        ),
                     ],
-                    spacing=10,
+                    spacing=12,
                 ),
             ),
             card(
                 "Resumo diário",
                 ft.Column(
                     [
-                        ft.Button(
-                            "Atualizar resumo",
-                            on_click=lambda _: atualizar_resumo(),
+                        ft.Row(
+                            [
+                                primary_button(
+                                    "Atualizar resumo",
+                                    atualizar_resumo,
+                                    ft.Icons.REFRESH,
+                                ),
+                                data_resumo,
+                            ],
+                            wrap=True,
+                            vertical_alignment=ft.CrossAxisAlignment.CENTER,
                         ),
                         resultado,
-                        ft.Container(content=tabela, expand=True),
+                        table_wrap(tabela),
                     ],
-                    spacing=10,
+                    spacing=12,
                 ),
             ),
         ],
-        spacing=16,
-        scroll=ft.ScrollMode.ADAPTIVE,
     )

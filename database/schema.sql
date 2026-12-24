@@ -6,8 +6,16 @@ CREATE TABLE IF NOT EXISTS ref_neat (
     id SERIAL PRIMARY KEY,
     nivel VARCHAR(50) NOT NULL UNIQUE,
     descricao TEXT,
-    multiplicador NUMERIC(4,2) NOT NULL CHECK (multiplicador >= 0.20 AND multiplicador <= 0.50)
+    multiplicador NUMERIC(4,2) NOT NULL CHECK (multiplicador >= 0.05 AND multiplicador <= 0.50)
 );
+
+-- Atualiza a faixa de NEAT em bancos já existentes (valores reduzidos para a nova modelagem)
+ALTER TABLE ref_neat
+    DROP CONSTRAINT IF EXISTS ref_neat_multiplicador_check;
+
+ALTER TABLE ref_neat
+    ADD CONSTRAINT ref_neat_multiplicador_check
+    CHECK (multiplicador >= 0.05 AND multiplicador <= 0.50);
 
 CREATE TABLE IF NOT EXISTS ref_cardio_met (
     id SERIAL PRIMARY KEY,
@@ -74,7 +82,7 @@ CREATE TABLE IF NOT EXISTS dieta_refeicoes (
     id SERIAL PRIMARY KEY,
     usuario_id INT NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
     data_registro DATE NOT NULL DEFAULT CURRENT_DATE,
-    tipo_refeicao VARCHAR(40) NOT NULL CHECK (tipo_refeicao IN ('Café da Manhã', 'Almoço', 'Jantar', 'Lanche')),
+    tipo_refeicao VARCHAR(40) NOT NULL CHECK (tipo_refeicao IN ('Café da manhã', 'Almoço', 'Lanche', 'Jantar', 'Ceia')),
     descricao VARCHAR(200),
     calorias_kcal NUMERIC(7,2) NOT NULL CHECK (calorias_kcal >= 0),
     proteinas_g NUMERIC(6,2) DEFAULT 0 CHECK (proteinas_g >= 0),
@@ -82,6 +90,18 @@ CREATE TABLE IF NOT EXISTS dieta_refeicoes (
     gorduras_g NUMERIC(6,2) DEFAULT 0 CHECK (gorduras_g >= 0),
     criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
+
+-- Normaliza bases antigas e garante a lista completa de tipos de refeição (inclui Ceia)
+ALTER TABLE dieta_refeicoes
+    DROP CONSTRAINT IF EXISTS dieta_refeicoes_tipo_refeicao_check;
+
+UPDATE dieta_refeicoes
+SET tipo_refeicao = 'Café da manhã'
+WHERE tipo_refeicao = 'Café da Manhã';
+
+ALTER TABLE dieta_refeicoes
+    ADD CONSTRAINT dieta_refeicoes_tipo_refeicao_check
+    CHECK (tipo_refeicao IN ('Café da manhã', 'Almoço', 'Lanche', 'Jantar', 'Ceia'));
 
 -- =========================================================
 -- 3. TREINOS (MUSCULAÇÃO E CARDIO)
@@ -109,15 +129,27 @@ CREATE TABLE IF NOT EXISTS treinos_cardio (
     dia_semana VARCHAR(15) NOT NULL CHECK (dia_semana IN ('Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado', 'Domingo')),
     duracao_min INT CHECK (duracao_min > 0),
     intensidade INT CHECK (intensidade BETWEEN 1 AND 10),
-    velocidade_kmh NUMERIC(5,2) CHECK (velocidade_kmh > 0),
-    inclinacao_pct NUMERIC(5,2) CHECK (inclinacao_pct >= 0),
-    potencia_watts NUMERIC(6,2) CHECK (potencia_watts > 0),
     met_calculado NUMERIC(4,2),
     calorias_informadas BOOLEAN NOT NULL DEFAULT FALSE,
     calorias_gastas NUMERIC(7,2) DEFAULT 0 CHECK (calorias_gastas >= 0),
     observacoes TEXT,
-    criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    CHECK (
+        calorias_informadas = TRUE
+        OR (duracao_min IS NOT NULL AND intensidade IS NOT NULL)
+    )
 );
+
+-- Garante a regra também em bancos criados antes desta restrição existir
+ALTER TABLE treinos_cardio
+    DROP CONSTRAINT IF EXISTS treinos_cardio_check;
+
+ALTER TABLE treinos_cardio
+    ADD CONSTRAINT treinos_cardio_check
+    CHECK (
+        calorias_informadas = TRUE
+        OR (duracao_min IS NOT NULL AND intensidade IS NOT NULL)
+    );
 
 -- =========================================================
 -- 4. METAS DE PESO E PREVISÕES
@@ -154,10 +186,10 @@ CREATE INDEX IF NOT EXISTS idx_metas_usuario_ativa ON metas_peso(usuario_id, ati
 -- =========================================================
 
 INSERT INTO ref_neat (nivel, descricao, multiplicador) VALUES
-    ('Sedentário', 'Trabalho de escritório / pouca movimentação fora do treino', 0.20),
-    ('Levemente Ativo', 'Caminhadas leves ou atividades domésticas ocasionais', 0.30),
-    ('Moderadamente Ativo', 'Rotina em pé ou movimentação frequente ao longo do dia', 0.40),
-    ('Muito Ativo', 'Trabalho físico intenso ou alto volume diário de passos', 0.50)
+    ('Sedentário', 'Trabalho de escritório / pouca movimentação fora do treino', 0.10),
+    ('Levemente Ativo', 'Caminhadas leves ou atividades domésticas ocasionais', 0.12),
+    ('Moderadamente Ativo', 'Rotina em pé ou movimentação frequente ao longo do dia', 0.14),
+    ('Muito Ativo', 'Trabalho físico intenso ou alto volume diário de passos', 0.16)
 ON CONFLICT (nivel) DO UPDATE SET
     descricao = EXCLUDED.descricao,
     multiplicador = EXCLUDED.multiplicador;

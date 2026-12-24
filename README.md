@@ -1,144 +1,123 @@
-# Calculadora Preditiva de Calorias (Windows Desktop)
+# Calculadora Preditiva de Calorias
 
-Aplicativo desktop para Windows desenvolvido em **Python** com **Flet** e **PostgreSQL**, focado em cálculo de gasto energético diário (GET), controle de dieta, estimativa de idade metabólica, previsão de peso com semáforo de saúde e simulação de treinos com intensidade numérica ($1$ a $10$).
+Aplicativo desktop para Windows desenvolvido com Python, Flet e PostgreSQL. O sistema registra usuários, avaliações físicas, treinos, refeições e metas; calcula o gasto energético diário; monta um dashboard; e simula a evolução do peso sem alterar os dados salvos.
 
----
+## Funcionalidades implementadas
 
-## 1. Requisitos do Projeto
+- Seleção de usuário no cabeçalho e cadastro/atualização de perfil na tela **Avaliação**.
+- Avaliação física com peso, percentual de gordura, massa magra/gorda, método de composição e observações.
+- Musculação por dia da semana, com um registro por usuário/dia.
+- Cardio por dia da semana, com múltiplos registros por dia.
+- Cardio por duração/intensidade ou por calorias diretas.
+- Dieta por refeição, com calorias diretas ou macronutrientes.
+- Cálculo de TMB, NEAT, gasto de treino, ETA, GET e faixa estimada.
+- Planejamento de meta com semáforo de saúde e projeção dinâmica.
+- Simulação de treino extra e ajuste calórico sem persistência.
+- Dashboard com distribuição do GET, dieta, meta e diagnóstico de pontos fracos.
+- Tema claro/noturno e interface em português.
 
-### Requisitos Funcionais (RF)
-* **RF01 — Avaliação Física:** Cadastrar e atualizar peso, altura, idade, sexo, $\%\text{GC}$ ou massa livre de gordura (opcional) e nível de NEAT.
-* **RF02 — Registro de Treinos:** Cadastrar sessões de musculação (exercícios, séries, repetições, carga, tempo e intensidade de $1$ a $10$) e cardio (modalidade, tempo e intensidade de $1$ a $10$).
-* **RF03 — Registro de Dieta:** Cadastrar refeições diárias por calorias diretas ou por macronutrientes (proteínas, carboidratos e gorduras).
-* **RF04 — Motor Energético:** Calcular TMB, GET, Idade Metabólica e Saldo Calórico Real ($C_{\text{dieta}} - \text{GET}$).
-* **RF05 — Previsão e Saúde:** Projetar a dieta alvo para atingir um peso em uma data específica e classificar a meta em Verde, Amarelo ou Vermelho (sugerindo nova data segura quando houver risco).
-* **RF06 — Simulador ("E se?"):** Simular a adição de dias de treino e a variação de intensidade ($1$ a $10$) sem sobrescrever os dados salvos.
-* **RF07 — Dashboard Analítico:** Exibir gráficos de distribuição do gasto energético, progresso da dieta e diagnóstico automático de pontos fracos.
-
-### Requisitos Não Funcionais (RNF)
-* **RNF01:** Rodar nativamente no Windows 10/11 com possibilidade de empacotamento em executável (`.exe`).
-* **RNF02:** Persistir todo o histórico em banco de dados relacional **PostgreSQL**.
-* **RNF03:** Proteger credenciais do banco de dados em arquivo `.env` local (nunca expostas no código-fonte).
-
----
-
-## 2. Estrutura de Pastas
+## Arquitetura
 
 ```text
-calculadora preditiva de calorias/
-├── .env                                    # Credenciais do PostgreSQL (uso local)
-├── README.md                               # Documentação geral e guia de instalação
-├── Regra de Negocio.md                     # Fórmulas e regras do sistema
-├── Roteiro de validação.md                 # Casos de teste (QA)
-├── main.py                                 # Ponto de entrada do app Flet
-├── database/
-│   ├── schema.sql                          # Estrutura e dados iniciais do PostgreSQL
-│   ├── connection.py                       # Conexão com o PostgreSQL
-│   └── queries.py                          # Operações de banco
-├── core/
-│   ├── calculos.py                         # TMB, GET, Musculação, Cardio, Dieta e Idade Metabólica
-│   ├── previsao.py                         # Projeção de peso, semáforo de saúde e simulador
-│   └── diagnostico.py                      # Regras de pontos fracos e recomendações
-├── ui/                                     # Interface desktop Flet
-│   ├── dashboard.py                        # Gráficos, resumo do GET, dieta e alertas
-│   ├── avaliacao.py                        # Formulário de avaliação física
-│   ├── treinos.py                          # Cadastro de musculação e cardio (intensidade 1-10)
-│   ├── dieta.py                            # Cadastro de refeições e macros diários
-│   └── simulador.py                        # Metas de peso e sliders de simulação
-├── tests/                                  # Testes automatizados
-│   ├── test_calculos.py
-│   ├── test_previsao.py
-│   ├── test_diagnostico.py
-│   └── test_schema.py
-└── requirements.txt                        # Dependências Python
+main.py                 Ponto de entrada Flet e navegação
+core/
+  calculos.py           Fórmulas puras
+  previsao.py           Trajetória, meta e semáforo
+  diagnostico.py        Distribuição do GET e pontos fracos
+  servico.py            Integração entre banco e regras
+database/
+  schema.sql            Estrutura, restrições e seeds
+  connection.py         Conexão PostgreSQL via .env
+  queries.py            Consultas e operações CRUD
+  init_db.py            Aplicação idempotente do schema
+ui/
+  avaliacao.py          Cadastro do usuário e avaliação
+  treinos.py            Musculação e cardio
+  dieta.py              Refeições e macros
+  dashboard.py          Painel analítico
+  simulador.py          Cenários "e se?"
+tests/                  Testes unitários com unittest
 ```
 
-> **Status atual:** O motor de cálculo, previsão, diagnóstico, acesso ao PostgreSQL e interface Flet estão implementados. Execute os testes com `python -m unittest discover -s tests -v`.
+## Requisitos
 
----
+- Windows 10/11
+- Python 3.10 ou superior
+- PostgreSQL 12 ou superior
+- Dependências em `requirements.txt`:
+  - `flet`
+  - `psycopg2-binary`
+  - `python-dotenv`
+  - `pyinstaller`
 
-## 3. Tudo que é Necessário para Funcionar no Seu Notebook
+## Instalação
 
-### 3.1. Softwares Instalados no Windows
-1. **Python 3.10+:** Baixar em `python.org` (marcar a opção **"Add python.exe to PATH"** na instalação).
-2. **PostgreSQL:** Instalado e com o serviço rodando em `localhost` na porta padrão `5432`.
-3. **VS Code:** Editor principal do projeto.
-
-### 3.2. Extensões no VS Code (`Ctrl + Shift + X`)
-* **Python** *(Microsoft)* — execução e ambiente virtual do projeto.
-* **PostgreSQL** *(Microsoft)* — conexão com o servidor, criação do banco e execução dos scripts SQL.
-
-### 3.3. Configuração do Banco com a Extensão PostgreSQL
-
-1. No VS Code, pressione `Ctrl + Shift + P` e execute **`PostgreSQL: Add New Connection`**.
-2. Informe:
-   * **Host:** `localhost`
-   * **Port:** `5432`
-   * **Database:** `postgres`
-   * **User:** `postgres`
-   * **Password:** a senha definida na instalação do PostgreSQL
-3. Salve a conexão e confirme que o servidor aparece no painel da extensão PostgreSQL.
-4. Abra o arquivo `database/CREATE DATABASE calorias_db;.sql`, selecione a conexão `postgres` e execute o conteúdo. Esse comando cria o banco `calorias_db`.
-5. Crie uma nova conexão para o banco `calorias_db` (ou selecione-o no painel, caso já tenha aparecido).
-6. Abra `database/schema.sql`, selecione a conexão `calorias_db` e execute o arquivo completo para criar as tabelas e carregar os dados iniciais.
-
-> Se o banco `calorias_db` já existir, pule o passo 4 e execute somente o `schema.sql`.
-
-### 3.4. Configuração do Ambiente Virtual (PowerShell no VS Code)
-Abra a pasta do projeto no VS Code, abra o terminal (`Ctrl + '`) e execute:
+### 1. Criar o ambiente virtual
 
 ```powershell
-# 1. Liberar execução de scripts no PowerShell (fazer apenas uma vez no notebook)
-Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser
-
-# 2. Criar o ambiente virtual (se ainda não existir)
 python -m venv venv
-
-# 3. Ativar o ambiente virtual (deve aparecer (venv) no início da linha)
-.\venv\Scripts\activate
+.\venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
 ```
 
-### 3.5. Instalação das Bibliotecas Python
-Com o `(venv)` ativo, instale todas as dependências de uma vez:
+### 2. Criar o banco
 
-```powershell
-pip install -r requirements.txt
-```
-
-### 3.6. Configuração do Arquivo `.env`
-Crie um arquivo chamado `.env` na raiz do projeto com os dados do seu PostgreSQL:
+No PostgreSQL, execute o conteúdo de `database/CREATE DATABASE calorias_db;.sql` para criar o banco `calorias_db`. Depois, configure o `.env` na raiz:
 
 ```env
 DB_HOST=localhost
 DB_PORT=5432
 DB_NAME=calorias_db
 DB_USER=postgres
-DB_PASSWORD=sua_senha_aqui
+DB_PASSWORD=sua_senha
 ```
 
-### 3.7. Como Rodar o Aplicativo no Dia a Dia
-Sempre que abrir o projeto para desenvolver:
+### 3. Aplicar o schema
+
+Com o ambiente virtual ativo:
 
 ```powershell
-.\venv\Scripts\activate
+python database\init_db.py
+```
+
+O script lê `database/schema.sql`, cria ou atualiza as tabelas e aplica os dados de referência. Pode ser executado várias vezes.
+
+Também é possível testar a conexão:
+
+```powershell
+python database\connection.py
+```
+
+## Executar
+
+```powershell
+.\venv\Scripts\Activate.ps1
 flet run -d main.py
 ```
-*(O parâmetro `-d` ativa o recarregamento automático: ao salvar qualquer arquivo, a janela do app atualiza sozinha).*
 
-### 3.8. Como Gerar o Executável `.exe` (Final do Projeto)
-Quando o aplicativo estiver pronto e validado:
+O parâmetro `-d` ativa o recarregamento automático durante o desenvolvimento.
+
+## Testes
+
+```powershell
+python -m unittest discover -s tests -v
+```
+
+Os testes cobrem cálculos, previsão, diagnóstico e coerência do schema. Alguns cenários de banco e interface exigem PostgreSQL e validação manual.
+
+## Empacotamento
 
 ```powershell
 flet pack main.py --name "CalculadoraCalorias"
 ```
 
----
+O `.env` deve existir no ambiente de execução e não deve ser enviado ao controle de versão.
 
-## 4. Fluxo de Trabalho (Ordem de Desenvolvimento)
+## Limitações atuais
 
-1. **Etapa 1 — Banco de Dados (`database/`):** Banco `calorias_db`, scripts SQL, conexão e consultas PostgreSQL.
-2. **Etapa 2 — Regras de Negócio (`core/`):** Cálculos, previsão, dieta e diagnóstico alinhados ao `Regra de Negocio.md`.
-3. **Etapa 3 — Navegação (`main.py`):** Janela Flet com menu lateral e 5 abas: Dashboard, Avaliação Física, Treinos & Cardio, Dieta e Simulador.
-4. **Etapa 4 — Telas de Cadastro (`ui/avaliacao.py`, `ui/treinos.py`, `ui/dieta.py`):** Formulários com intensidade `1–10` e persistência no PostgreSQL.
-5. **Etapa 5 — Dashboard e Simulador (`ui/dashboard.py`, `ui/simulador.py`):** Gráficos, diagnóstico e simulação sem alterar o banco.
-6. **Etapa 6 — Validação e Empacotamento:** Testes automatizados e comando `flet pack` para gerar o `.exe`.
+- A aplicação depende de PostgreSQL; não usa SQLite.
+- O usuário precisa estar selecionado para acessar as telas que persistem dados.
+- A idade metabólica é apenas uma estimativa ilustrativa.
+- A calibração empírica do GET é um fator por usuário armazenado no banco.
+- O simulador não persiste cenários extras.
+- A documentação de regras deve ser consultada junto com o código, pois os cálculos têm validações próprias.

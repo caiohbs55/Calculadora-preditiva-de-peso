@@ -308,16 +308,22 @@ def salvar_treino_musculacao(
 
 
 def listar_treinos_musculacao(usuario_id: int, limite: int = 30) -> list[dict]:
-    """Lista as sessões de musculação do usuário já trazendo a categoria."""
+    """Lista as sessões de musculação do usuário já trazendo a categoria e os METs de referência."""
     query = """
-        SELECT tm.*, rm.categoria
+        SELECT tm.*, rm.categoria, rm.met_base_min, rm.met_base_max
         FROM treinos_musculacao tm
         JOIN ref_musculacao rm ON tm.musculacao_id = rm.id
         WHERE tm.usuario_id = %s
-        ORDER BY tm.criado_em DESC, tm.id DESC
+        ORDER BY tm.dia_semana, tm.id DESC
         LIMIT %s;
     """
     return executar_consulta(query, (usuario_id, limite))
+
+
+def deletar_treino_musculacao(usuario_id: int, dia_semana: str) -> int:
+    """Remove a sessão de musculação de um dia da semana do usuário."""
+    query = "DELETE FROM treinos_musculacao WHERE usuario_id = %s AND dia_semana = %s;"
+    return executar_comando(query, (usuario_id, dia_semana))
 
 
 # =========================================================
@@ -333,43 +339,44 @@ def salvar_treino_cardio(
     met_calculado: float | None = None,
     calorias_gastas: float = 0,
     observacoes: str = "",
-    velocidade_kmh: float | None = None,
-    inclinacao_pct: float | None = None,
-    potencia_watts: float | None = None,
     calorias_informadas: bool = False,
 ) -> int:
     """
     Registra uma sessão de cardio (aceita múltiplos por dia da semana) e retorna o ID.
-    Suporta cálculo por intensidade (1-10), dados objetivos (ACSM) ou calorias diretas.
+    Suporta duas formas: calorias diretas (calorias_informadas=True) ou tempo + intensidade (1-10).
     """
     query = """
         INSERT INTO treinos_cardio (
             usuario_id, cardio_met_id, dia_semana, duracao_min,
-            intensidade, velocidade_kmh, inclinacao_pct, potencia_watts,
-            met_calculado, calorias_informadas, calorias_gastas, observacoes
+            intensidade, met_calculado, calorias_informadas, calorias_gastas, observacoes
         )
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
         RETURNING id;
     """
     params = (
         usuario_id, cardio_met_id, dia_semana, duracao_min,
-        intensidade, velocidade_kmh, inclinacao_pct, potencia_watts,
-        met_calculado, calorias_informadas, calorias_gastas, observacoes,
+        intensidade, met_calculado, calorias_informadas, calorias_gastas, observacoes,
     )
     return executar_comando(query, params, retornar_id=True)
 
 
-def listar_treinos_cardio(usuario_id: int, limite: int = 30) -> list[dict]:
-    """Lista as sessões de cardio já trazendo o nome da modalidade."""
+def listar_treinos_cardio(usuario_id: int, limite: int = 100) -> list[dict]:
+    """Lista as sessões de cardio já trazendo a modalidade e os METs de referência."""
     query = """
-        SELECT tc.*, r.modalidade
+        SELECT tc.*, r.modalidade, r.met_min, r.met_max
         FROM treinos_cardio tc
         JOIN ref_cardio_met r ON tc.cardio_met_id = r.id
         WHERE tc.usuario_id = %s
-        ORDER BY tc.criado_em DESC, tc.id DESC
+        ORDER BY tc.dia_semana, tc.id DESC
         LIMIT %s;
     """
     return executar_consulta(query, (usuario_id, limite))
+
+
+def deletar_treino_cardio(treino_id: int) -> int:
+    """Remove uma sessão de cardio pelo ID."""
+    query = "DELETE FROM treinos_cardio WHERE id = %s;"
+    return executar_comando(query, (treino_id,))
 
 
 def listar_gastos_treino_semana(usuario_id: int) -> dict:

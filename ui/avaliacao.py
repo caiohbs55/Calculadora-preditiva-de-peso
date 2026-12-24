@@ -14,61 +14,63 @@ from database.queries import (
     criar_usuario,
     listar_niveis_neat,
     listar_referencia_idade_metabolica,
-    listar_usuarios,
     salvar_avaliacao,
 )
 from ui.common import (
     AppState,
     card,
+    date_field,
+    formatar_data,
     number_field,
     option,
+    page_header,
     parse_date,
+    primary_button,
     safe_float,
     safe_int,
+    scroll_page,
     show_message,
 )
 
 
 def build_avaliacao(page: ft.Page, state: AppState) -> ft.Control:
-    usuario = ft.Dropdown(label="Usuário", options=[], expand=True)
-    nome = ft.TextField(label="Nome", expand=True)
+    nome = ft.TextField(label="Nome", width=300, border_radius=12)
     sexo = ft.Dropdown(
         label="Sexo",
         options=[option("M", "Masculino"), option("F", "Feminino")],
         value="M",
-        width=180,
+        width=170,
     )
-    nascimento = ft.TextField(label="Data de nascimento (AAAA-MM-DD)", width=240)
-    altura = number_field("Altura", suffix="cm")
-    altura.width = 160
-    neat = ft.Dropdown(label="Nível de NEAT", options=[], width=260)
+    nascimento = date_field("Data de nascimento", width=210)
+    altura = number_field("Altura", suffix="cm", width=150)
+    neat = ft.Dropdown(label="Nível de NEAT", options=[], width=270)
 
-    peso = number_field("Peso atual", suffix="kg")
-    peso.width = 160
-    percentual_gordura = number_field("% de gordura", suffix="%")
-    percentual_gordura.width = 160
-    massa_magra = number_field("Massa livre de gordura", suffix="kg")
-    massa_magra.width = 200
-    data_avaliacao = ft.TextField(
-        label="Data da avaliação (AAAA-MM-DD)",
-        value=date.today().isoformat(),
-        width=240,
+    peso = number_field("Peso atual", suffix="kg", width=150)
+    percentual_gordura = number_field("% de gordura", suffix="%", width=150)
+    massa_magra = number_field("Massa livre de gordura", suffix="kg", width=200)
+    metodo = ft.Dropdown(
+        label="Método de composição",
+        options=[
+            option("DEXA"),
+            option("Dobras Cutâneas"),
+            option("Bioimpedância"),
+            option("Outro"),
+        ],
+        value="DEXA",
+        width=230,
     )
-    observacoes = ft.TextField(label="Observações", multiline=True, min_lines=2)
-    resultado = ft.Text("Preencha os dados e clique em Calcular e salvar.")
-
-    def carregar_usuarios(atualizar_ui: bool = True) -> None:
-        try:
-            usuarios = listar_usuarios()
-            usuario.options = [
-                option(str(item["id"]), item["nome"]) for item in usuarios
-            ]
-            if state.usuario_id is not None:
-                usuario.value = str(state.usuario_id)
-            if atualizar_ui:
-                page.update()
-        except Exception as exc:
-            show_message(page, f"Não foi possível carregar usuários: {exc}", error=True)
+    data_avaliacao = date_field("Data da avaliação", value=date.today(), width=210)
+    observacoes = ft.TextField(
+        label="Observações",
+        multiline=True,
+        min_lines=2,
+        border_radius=12,
+    )
+    resultado = ft.Text(
+        "Selecione um usuário no cabeçalho ou crie um novo abaixo.",
+        size=13,
+        color=ft.Colors.ON_SURFACE_VARIANT,
+    )
 
     def carregar_neat(atualizar_ui: bool = True) -> None:
         try:
@@ -83,27 +85,65 @@ def build_avaliacao(page: ft.Page, state: AppState) -> ft.Control:
         except Exception as exc:
             show_message(page, f"Não foi possível carregar NEAT: {exc}", error=True)
 
-    def usuario_selecionado(_: ft.ControlEvent) -> None:
+    def carregar_dados_usuario_selecionado(atualizar_ui: bool = True) -> None:
         try:
-            if not usuario.value:
+            if state.usuario_id is None:
                 return
-            user_id = int(usuario.value)
-            nome_usuario = next(
-                (item.text for item in usuario.options if item.key == usuario.value),
-                usuario.value,
-            )
-            state.selecionar_usuario(user_id, nome_usuario)
 
-            dados_usuario = buscar_usuario(user_id)
-            if dados_usuario and dados_usuario.get("altura_cm") is not None:
+            dados_usuario = buscar_usuario(state.usuario_id)
+            if dados_usuario is None:
+                return
+            nome.value = dados_usuario.get("nome") or ""
+            sexo.value = dados_usuario.get("sexo") or "M"
+            nascimento.value = formatar_data(dados_usuario.get("data_nascimento"))
+            if dados_usuario.get("altura_cm") is not None:
                 altura.value = str(dados_usuario["altura_cm"])
+            if dados_usuario.get("neat_id") is not None:
+                neat.value = str(dados_usuario["neat_id"])
 
-            avaliacao_usuario = buscar_ultima_avaliacao(user_id)
+            avaliacao_usuario = buscar_ultima_avaliacao(state.usuario_id)
             if avaliacao_usuario is not None:
                 state.peso_kg = float(avaliacao_usuario["peso_kg"])
                 peso.value = str(avaliacao_usuario["peso_kg"])
+                percentual_gordura.value = (
+                    str(avaliacao_usuario["percentual_gordura"])
+                    if avaliacao_usuario.get("percentual_gordura") is not None
+                    else ""
+                )
+                massa_magra.value = (
+                    str(avaliacao_usuario["massa_magra_kg"])
+                    if avaliacao_usuario.get("massa_magra_kg") is not None
+                    else ""
+                )
+                metodo_db = avaliacao_usuario.get("metodo_composicao")
+                metodo.value = (
+                    metodo_db
+                    if metodo_db in ("DEXA", "Dobras Cutâneas", "Bioimpedância", "Outro")
+                    else "DEXA"
+                )
+                data_avaliacao.value = formatar_data(
+                    avaliacao_usuario.get("data_avaliacao")
+                )
+                observacoes.value = avaliacao_usuario.get("observacoes") or ""
+                resultado.value = (
+                    f"Última avaliação: {float(avaliacao_usuario['peso_kg']):.2f} kg | "
+                    f"TMB: {float(avaliacao_usuario.get('tmb_calculada') or 0):.2f} kcal "
+                    f"({avaliacao_usuario.get('formula_utilizada') or '-'})"
+                )
+            else:
+                peso.value = ""
+                percentual_gordura.value = ""
+                massa_magra.value = ""
+                metodo.value = "DEXA"
+                data_avaliacao.value = formatar_data(date.today())
+                observacoes.value = ""
+                resultado.value = (
+                    f"Usuário {dados_usuario.get('nome') or ''} selecionado. "
+                    "Preencha e salve a primeira avaliação."
+                )
 
-            page.update()
+            if atualizar_ui:
+                page.update()
         except Exception as exc:
             show_message(page, str(exc), error=True)
 
@@ -124,8 +164,15 @@ def build_avaliacao(page: ft.Page, state: AppState) -> ft.Control:
 
             nome.value = ""
             nascimento.value = ""
-
-            carregar_usuarios(atualizar_ui=True)
+            peso.value = ""
+            percentual_gordura.value = ""
+            massa_magra.value = ""
+            observacoes.value = ""
+            resultado.value = (
+                f"Usuário {nome_limpo} criado e selecionado no cabeçalho. "
+                "Preencha os dados da avaliação física."
+            )
+            page.update()
             show_message(page, "Usuário criado.")
         except Exception as exc:
             show_message(page, str(exc), error=True)
@@ -167,6 +214,7 @@ def build_avaliacao(page: ft.Page, state: AppState) -> ft.Control:
                 dados_usuario["sexo"],
                 percentual_gordura=bf,
                 massa_magra_kg=mlg,
+                metodo_composicao=metodo.value,
             )
             tabela = listar_referencia_idade_metabolica(dados_usuario["sexo"])
             idade_metabolica = calcular_idade_metabolica(tmb, tabela, idade)
@@ -183,6 +231,7 @@ def build_avaliacao(page: ft.Page, state: AppState) -> ft.Control:
                 idade_metabolica=idade_metabolica,
                 data_avaliacao=parse_date(data_avaliacao.value, "Data da avaliação"),
                 observacoes=observacoes.value or "",
+                metodo_composicao=metodo.value,
             )
             resultado.value = (
                 f"TMB: {tmb:.2f} kcal ({formula}) | "
@@ -193,45 +242,54 @@ def build_avaliacao(page: ft.Page, state: AppState) -> ft.Control:
         except Exception as exc:
             show_message(page, str(exc), error=True)
 
-    usuario.on_change = usuario_selecionado
-    carregar_usuarios(atualizar_ui=False)
     carregar_neat(atualizar_ui=False)
+    carregar_dados_usuario_selecionado(atualizar_ui=False)
 
-    return ft.Column(
+    return scroll_page(
         [
-            ft.Text("Avaliação Física", size=28, weight=ft.FontWeight.BOLD),
+            page_header(
+                "Avaliação Física",
+                "Selecione o usuário no cabeçalho ou cadastre um novo abaixo.",
+            ),
             card(
-                "Usuário",
+                "Novo usuário",
                 ft.Column(
                     [
-                        ft.Row([usuario]),
-                        ft.Row([nome, sexo], spacing=10),
+                        ft.Row([nome, sexo], spacing=10, wrap=True),
                         ft.Row([nascimento, altura, neat], wrap=True, spacing=10),
-                        ft.Button("Criar usuário", on_click=criar),
+                        ft.Row(
+                            [primary_button("Criar usuário", criar, ft.Icons.PERSON_ADD_ALT_1)],
+                            wrap=True,
+                        ),
                     ],
-                    spacing=10,
+                    spacing=12,
                 ),
             ),
             card(
-                "Nova avaliação",
+                "Avaliação física",
                 ft.Column(
                     [
                         ft.Row(
-                            [peso, percentual_gordura, massa_magra, data_avaliacao],
+                            [peso, percentual_gordura, massa_magra, metodo, data_avaliacao],
                             wrap=True,
                             spacing=10,
+                            run_spacing=10,
                         ),
                         observacoes,
-                        ft.Button(
-                            "Calcular e salvar",
-                            on_click=calcular_salvar,
+                        ft.Row(
+                            [
+                                primary_button(
+                                    "Calcular e salvar",
+                                    calcular_salvar,
+                                    ft.Icons.SAVE_OUTLINED,
+                                )
+                            ],
+                            wrap=True,
                         ),
                         resultado,
                     ],
-                    spacing=10,
+                    spacing=12,
                 ),
             ),
         ],
-        spacing=16,
-        scroll=ft.ScrollMode.ADAPTIVE,
     )

@@ -4,6 +4,7 @@ from core.calculos import (
     calcular_balanco_calorico,
     calcular_calorias_macros,
     calcular_gasto_cardio,
+    calcular_gasto_cardio_direto,
     calcular_gasto_sessao_musculacao_met,
     calcular_tmb,
 )
@@ -29,13 +30,22 @@ class TestCalculos(unittest.TestCase):
         gasto = calcular_gasto_sessao_musculacao_met(
             80, 60, 3.5, 6.5, intensidade=8
         )
-        self.assertAlmostEqual(gasto["calorias_gastas"], 466.67, places=2)
+        # RN02: MET 5,83 menos 1 MET de repouso => 406,00 kcal líquidos
+        self.assertAlmostEqual(gasto["calorias_gastas"], 406.0, places=2)
 
     def test_cardio(self) -> None:
         gasto = calcular_gasto_cardio(
             80, 30, 4.0, 10.0, intensidade=7
         )
-        self.assertAlmostEqual(gasto["calorias_gastas"], 336.0, places=2)
+        # RN03: MET 8,00 menos 1 MET de repouso => 294,00 kcal líquidos
+        self.assertAlmostEqual(gasto["calorias_gastas"], 294.0, places=2)
+
+    def test_cardio_direto_com_repouso(self) -> None:
+        gasto = calcular_gasto_cardio_direto(
+            336.0, peso_kg=80, duracao_min=30, inclui_repouso=True
+        )
+        # 1 MET de repouso por 30 min a 80 kg = 42 kcal
+        self.assertAlmostEqual(gasto["calorias_gastas"], 294.0, places=2)
 
     def test_macros(self) -> None:
         resultado = calcular_calorias_macros(40, 60, 15)
